@@ -23,7 +23,7 @@ export interface ReleaseRecord {
 
 const enabledActions = new Set(["buy", "claim", "startAttempt", "bindGoal", "voidExpiredAttempt", "settle", "setJudgingTerms", "openSales"]);
 /**
- * Calls the site only dispatches behind release gates: terms need every gate verified, opening sales also needs the
+ * Calls the site only dispatches behind release gates: terms need every gate verified except onchain-terms (which setJudgingTerms itself sets), opening sales also needs the
  * owner's authorisation, and settle is offered only by the operator review after the signed result verifies.
  */
 export const WITHHELD_ACTIONS = ["setJudgingTerms", "openSales", "settle"] as const;
@@ -47,6 +47,11 @@ export function releaseProblems(r?: ReleaseRecord): string[] {
   return out;
 }
 
+/** Preconditions of setJudgingTerms: every release problem except its own postcondition, gate onchain-terms. */
+export function termsProblems(r?: ReleaseRecord): string[] {
+  return releaseProblems(r).filter((p) => p !== "gate onchain-terms is not verified with evidence");
+}
+
 export function purchasesAllowed(r?: ReleaseRecord): boolean {
   return !!r && r.ready === true && r.salesAuthorized === true && releaseProblems(r).length === 0;
 }
@@ -54,7 +59,7 @@ export function purchasesAllowed(r?: ReleaseRecord): boolean {
 export function canDispatch(functionName: string, fixture = false, release?: ReleaseRecord): boolean {
   if (fixture || !enabledActions.has(functionName)) return false;
   if (functionName === "buy" || functionName === "openSales") return purchasesAllowed(release);
-  if (functionName === "setJudgingTerms") return releaseProblems(release).length === 0;
+  if (functionName === "setJudgingTerms") return termsProblems(release).length === 0;
   return true;
 }
 

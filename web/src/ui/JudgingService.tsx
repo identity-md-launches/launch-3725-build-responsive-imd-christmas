@@ -76,16 +76,30 @@ function Outcome({ base, results, resultsError, settlement, settlementError }: {
   );
 }
 
+class ScopeChanged extends Error { constructor() { super("Account or network changed; review the fee again."); } }
+
 export function JudgingService({ rt, wallet, ready, afterCutoff, hasWishes, settled }: { rt: Runtime; wallet?: WalletClient; ready: boolean; afterCutoff: boolean; hasWishes: boolean; settled: boolean }) {
   const base = rt.manifest.release?.serviceUrl ?? null;
   const [order, setOrder] = useState<OrderView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
+  // The account and network the fee proposal was reviewed for. Any change invalidates it: no signature or
+  // submission continues from the old wallet, and the payer must review the order again.
+  const scopeKey = `${wallet?.account?.address?.toLowerCase() ?? ""}:${wallet?.chain?.id ?? ""}`;
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  const [invalidated, setInvalidated] = useState(false);
+  const firstScope = useRef(scopeKey);
+  useEffect(() => {
+    if (firstScope.current === scopeKey) return;
+    firstScope.current = scopeKey;
+    setOrder((o) => { if (o && ["quoted", "approved", "payment_signed"].includes(o.status)) { setInvalidated(true); return null; } return o; });
+  }, [scopeKey]);
   const run = useCallback(async (fn: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
-    try { await fn(); } catch (e) { setError(explainError(e)); }
+    try { await fn(); } catch (e) { if (!(e instanceof ScopeChanged)) setError(explainError(e)); }
     lock.current = false; setBusy(false);
   }, []);
   const [results, setResults] = useState<ResultsView | null>(null);
@@ -113,19 +127,23 @@ export function JudgingService({ rt, wallet, ready, afterCutoff, hasWishes, sett
 
   const request = () => run(async () => setOrder(await callService<OrderView>(base, "/v1/judging-requests", {})));
   const pay = () => run(async () => {
-    const account = wallet?.account?.address, fee = order?.fee;
+    const account = wallet?.account?.address, fee = order?.fee, reviewed = scopeKey;
     if (!wallet || !account || !order?.id || !fee) return;
+    setInvalidated(false);
+    const guard = () => { if (scopeRef.current !== reviewed) { setOrder(null); setInvalidated(true); throw new ScopeChanged(); } };
     const path = `/v1/judging-requests/${order.id}`;
     const sign = (typed: unknown) => wallet.request({ method: "eth_signTypedData_v4", params: [account, JSON.stringify(typed)] } as never) as Promise<string>;
     // Re-read the same order first: an earlier answer may have been lost after the service moved it on.
     let now = await callService<OrderView>(base, path);
-    setOrder(now);
+    guard(); setOrder(now);
     try {
       // Continue from wherever this order stopped, e.g. after a declined signature or a dropped response.
-      if (now.status === "quoted") { now = await callService<OrderView>(base, `${path}/approve`, { payer: account, fee }); setOrder(now); }
-      if (now.status === "approved") { now = await callService<OrderView>(base, `${path}/payment-signature`, { signature: await sign(now.paymentTypedData) }); setOrder(now); }
-      if (now.status === "payment_signed") setOrder(await callService<OrderView>(base, `${path}/submit`, { quoteSignature: await sign(now.approvalTypedData) }));
+      // The scope is re-checked before every signature and every write, and after each wallet prompt.
+      if (now.status === "quoted") { guard(); now = await callService<OrderView>(base, `${path}/approve`, { payer: account, fee }); guard(); setOrder(now); }
+      if (now.status === "approved") { guard(); const signature = await sign(now.paymentTypedData); guard(); now = await callService<OrderView>(base, `${path}/payment-signature`, { signature }); guard(); setOrder(now); }
+      if (now.status === "payment_signed") { guard(); const quoteSignature = await sign(now.approvalTypedData); guard(); setOrder(await callService<OrderView>(base, `${path}/submit`, { quoteSignature })); }
     } catch (e) {
+      if (e instanceof ScopeChanged) throw e;
       // An answer that never arrived: show the order as the service now has it, and wait for the payer to continue.
       const fresh = await callService<OrderView>(base, path).catch(() => null);
       if (fresh) setOrder(fresh);
@@ -158,6 +176,7 @@ export function JudgingService({ rt, wallet, ready, afterCutoff, hasWishes, sett
         {!payable && !waiting && <button className="btn wide" disabled={busy} onClick={check} data-testid="check-next">{verdictStage ? "Check the result again" : "Check the next step"}</button>}
         {order.payer && <p className="hint">Paying wallet {short(order.payer)}</p>}
       </>}
+      {invalidated && <p className="note warn" role="alert" data-testid="fee-invalidated">Account or network changed. The fee proposal was discarded and nothing more was signed or sent; request judging again to review it from this wallet.</p>}
       {error && <p className="note err" role="alert">{error}</p>}
     </div>
   );

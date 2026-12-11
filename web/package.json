@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "slots": "node scripts/build-assets.mjs",
-    "build": "tsc -b && vite build && node scripts/emit-manifest.mjs && node scripts/export-root.mjs",
+    "build": "tsc -b && vite build && node scripts/emit-manifest.mjs && node scripts/release-inventory.mjs && node scripts/export-root.mjs",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "preview": "vite preview"

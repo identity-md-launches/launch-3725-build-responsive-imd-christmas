@@ -38,7 +38,7 @@ const rt: Runtime = {
 };
 const log: Record<string, unknown> = { simulated: true, contract: ADDRESS };
 let anvil: ChildProcess, client: PublicClient;
-const test = createTestClient({ chain, mode: "anvil", transport: http(URL_) });
+const test = createTestClient({ chain, mode: "anvil", transport: http(URL_, { timeout: 180_000 }) }); // mining 80 blocks on a fork can exceed the 10 s default
 const wallet = (a: typeof alice): WalletClient => createWalletClient({ account: a, chain, transport: http(URL_) });
 const ownerWallet = createWalletClient({ account: OWNER, chain, transport: http(URL_) }) as WalletClient;
 const send = async (w: WalletClient, label: string, functionName: string, args: readonly unknown[] = [], value?: bigint) => {
@@ -75,7 +75,7 @@ describe.skipIf(!RUN)("operator controls on a mainnet fork (SIMULATED)", () => {
       const chain2 = { ...mainnet, rpcUrls: { default: { http: [U2] } } };
       const c2 = createPublicClient({ chain: chain2, transport: http(U2) }) as PublicClient;
       for (let i = 0; i < 120; i++) { try { await c2.getBlockNumber({ cacheTime: 0 }); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
-      const t2 = createTestClient({ chain: chain2, mode: "anvil", transport: http(U2) });
+      const t2 = createTestClient({ chain: chain2, mode: "anvil", transport: http(U2, { timeout: 180_000 }) });
       const rt2 = { ...rt, chain: chain2, rpcUrls: [U2] } as Runtime;
       const t0 = await readTree(c2, rt2);
       await t2.setNextBlockTimestamp({ timestamp: t0.deadline + 5n });
@@ -127,17 +127,18 @@ describe.skipIf(!RUN)("operator controls on a mainnet fork (SIMULATED)", () => {
     expect(snap.ok).toBe(true);
     if (!snap.ok) return;
     expect(snap.snapshot.entries.map((e) => e.id)).toEqual([1, 2, 3, 4, 5]);
-    expect(await verifySnapshotFile(snap.snapshot)).toEqual([]);
-    log.snapshot = { block: snap.snapshot.block, digest: snap.snapshot.digest, entries: snap.snapshot.entries.length };
+    expect(await verifySnapshotFile(JSON.parse(snap.bytes), { client, rt })).toEqual([]);
+    log.snapshot = { cutoffBlocks: snap.snapshot.cutoffBlocks, onchain: snap.snapshot.onchain, digest: snap.snapshot.digest, entries: snap.snapshot.entries.length };
 
     let t = await readTree(client, rt);
     const start = ownerSteps(rt, t, { release: rt.manifest.release, caller: OWNER, now: t.blockTime, bindWindow: 3600n })[2];
     expect(start.state).toBe("ready");
     await send(ownerWallet, "Start attempt", "startAttempt");
     await mine();
-    const goal = { jobId: "0123abcd-0000-4000-8000-00000000000f", bytes16: "0x0123abcd00004000800000000000000f" as Hex, items: 50 };
+    // SIMULATED: a reviewed body and admitted, fee-paid record are assumed here; the browser review itself is in tests/revision.test.ts.
+    const goal = { reviewed: true, reviewErrors: [], jobId: "0123abcd-0000-4000-8000-00000000000f", bytes16: "0x0123abcd00004000800000000000000f" as Hex, admitted: true, admissionErrors: [] };
     t = await readTree(client, rt);
-    const bind = ownerSteps(rt, t, { release: rt.manifest.release, caller: OWNER, now: t.blockTime, bindWindow: 3600n, goal })[4];
+    const bind = ownerSteps(rt, t, { release: rt.manifest.release, caller: OWNER, now: t.blockTime, bindWindow: 3600n, goal, feeApproved: true })[4];
     expect(bind.state).toBe("ready");
     expect(bind.args[0].value).toBe(goal.bytes16);
     await send(ownerWallet, "Bind Goal", "bindGoal", bind.argValues);
@@ -166,7 +167,11 @@ describe.skipIf(!RUN)("operator controls on a mainnet fork (SIMULATED)", () => {
     expect(wrongBind.supported).toBe(false);
     const wrongWinners = await verifySettlement(client, rt, { to: ADDRESS, data: data(att, good) }, { expectedWinners: [1, 2, 3, 4, 5] });
     expect(wrongWinners.checks.find((c) => c.id === "recomputed")!.ok).toBe(false);
-    const ok = await verifySettlement(client, rt, { to: ADDRESS, data: data(att, good) }, { expectedWinners: expected, caller: carol.address });
+    const binding = { requestId: att.requestId, panelJobId: att.panelJobId, fromBlock, toBlock, blockHash: att.blockHash }; // SIMULATED oracle request record
+    const otherRequest = await verifySettlement(client, rt, { to: ADDRESS, data: data(att, good) }, { expectedWinners: expected, caller: carol.address, binding: { ...binding, requestId: keccak256(toHex("another request")) } });
+    expect(otherRequest.supported).toBe(false);
+    expect(otherRequest.checks.find((c) => c.id === "request-binding")!.ok).toBe(false);
+    const ok = await verifySettlement(client, rt, { to: ADDRESS, data: data(att, good) }, { expectedWinners: expected, caller: carol.address, binding });
     expect(ok.checks.filter((c) => !c.ok)).toEqual([]);
     expect(ok.supported).toBe(true);
 

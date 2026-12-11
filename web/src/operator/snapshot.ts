@@ -1,67 +1,160 @@
-// The finalized post-cutoff paid-wish snapshot. Complete or nothing: every page is read at one finalized
-// block, the count and IDs must match, the block hash is re-checked after reading (reorg), and N = 0 stops.
-import { keccak256, toBytes, type Address, type Hash, type PublicClient } from "viem";
+// The finalized post-cutoff paid-wish snapshot, following verifySnapshot() in judging/protocol/index.mjs.
+// Complete or nothing: the last block before the cutoff and its successor are found and must be adjacent and
+// finalized; every purchase is read as raw bytes at the last pre-cutoff block; the rolling wishesHash and the
+// snapshotHash (with totalGiftContributed) are recomputed and must equal the contract's; block hashes are
+// re-checked after reading (reorg); N = 0 stops. An imported file is checked the same way against the chain.
+import { bytesToHex, encodeAbiParameters, hexToBytes, keccak256, type Abi, type AbiFunction, type Address, type Hash, type Hex, type PublicClient } from "viem";
 import { DEADLINE, PAGE_SIZE, type Runtime } from "../config";
-import { canonicalJson, sha256Text } from "./validate";
+import { PROJECTION_SCHEMA, type AttemptContext } from "./goal";
+import { canonicalJson, sha256Text, validateKind } from "./validate";
 
-export const SNAPSHOT_SCHEMA = "imd-tree-snapshot-export-v1";
-export interface SnapshotEntry { id: number; owner: Address; slot: number; text: string; contentHash: Hash }
+export const SNAPSHOT_SCHEMA = "imd-tree-snapshot-export-v2";
+const ZERO32 = `0x${"0".repeat(64)}` as Hash;
+export interface BlockRef { number: string; hash: Hash; parentHash: Hash; timestamp: number }
+export interface SnapshotEntry { id: number; owner: Address; slot: number; bytes: Hex; text: string; contentHash: Hash }
 export interface SnapshotExport {
-  schema: typeof SNAPSHOT_SCHEMA; chainId: number; contract: Address; cutoff: number; cutoffIso: string;
-  block: { number: string; hash: Hash; timestamp: number }; finality: "finalized";
-  onchain: { wishCount: string; wishesHash: Hash; snapshotHash: Hash; rulesHash: Hash };
+  schema: typeof SNAPSHOT_SCHEMA; chainId: number; contract: Address; round: 1; cutoff: number; cutoffIso: string;
+  cutoffBlocks: { lastBefore: BlockRef; firstAtOrAfter: BlockRef }; finalized: { number: string; hash: Hash }; finality: "finalized";
+  onchain: { wishCount: string; totalGiftContributed: string; wishesHash: Hash; snapshotHash: Hash; rulesHash: Hash };
   entries: SnapshotEntry[]; digest: string;
 }
 export type SnapshotResult = { ok: true; snapshot: SnapshotExport; bytes: string } | { ok: false; stop: "pre-cutoff" | "no-entries" | "incomplete" | "reorg" | "rpc"; message: string };
 
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+export const decodeWish = (bytes: Hex) => utf8.decode(hexToBytes(bytes));
+
+/** wishesHash = keccak256(abi.encode(previous, id, buyer, slot, keccak256(bytes(wish)))), from zero. */
+export function rollingWishesHash(entries: Pick<SnapshotEntry, "id" | "owner" | "slot" | "bytes">[]): Hash {
+  let r = ZERO32;
+  for (const e of entries) r = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }], [r, BigInt(e.id), e.owner, BigInt(e.slot), keccak256(e.bytes)]));
+  return r;
+}
+/** snapshotHash = keccak256(abi.encode(chainid, contract, ROUND, n, wishesHash, totalGiftContributed)). */
+export const snapshotCommitment = (chainId: number, contract: Address, n: number, wishesHash: Hash, total: bigint) =>
+  keccak256(encodeAbiParameters([{ type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }, { type: "bytes32" }, { type: "uint256" }], [BigInt(chainId), contract, 1n, BigInt(n), wishesHash, total]));
+
+/** keccak256 of the projection document the judges fetch: {schema, ...context, wishes:[{id,text}]}. */
+export const projectionHash = (s: Pick<SnapshotExport, "entries">, ctx: AttemptContext) =>
+  keccak256(new TextEncoder().encode(JSON.stringify({ schema: PROJECTION_SCHEMA, ...ctx, wishes: s.entries.map((e) => ({ id: e.id, text: e.text })) })));
+
+/** The verified ABI's wishesPage with the wish string read as raw bytes (identical ABI encoding). */
+function rawPageAbi(abi: Abi): Abi {
+  const f = abi.find((x) => x.type === "function" && x.name === "wishesPage") as AbiFunction | undefined;
+  if (!f) throw new Error("wishesPage is not in the verified ABI");
+  const swap = (p: unknown): unknown => { const q = { ...(p as Record<string, unknown>) }; if (q.type === "string") q.type = "bytes"; if (Array.isArray(q.components)) q.components = q.components.map(swap); return q; };
+  return [{ ...f, outputs: f.outputs.map(swap) } as AbiFunction];
+}
+
+const ref = (b: { number: bigint | null; hash: Hash | null; parentHash: Hash; timestamp: bigint }): BlockRef => ({ number: b.number!.toString(), hash: b.hash!, parentHash: b.parentHash, timestamp: Number(b.timestamp) });
+
+/** Last block timestamped below the cutoff and its successor, both at or below the finalized head. */
+async function cutoffBlocks(client: PublicClient, lo: bigint, hi: bigint) {
+  const ts = async (n: bigint) => (await client.getBlock({ blockNumber: n })).timestamp;
+  // Step back from the hint (the deploy block) until a block is before the cutoff.
+  for (let step = 1n; (await ts(lo)) >= DEADLINE; step *= 2n) { if (lo === 0n) throw new Error("No block before the cutoff"); hi = lo; lo = lo > step ? lo - step : 0n; }
+  while (hi - lo > 1n) { const mid = (lo + hi) / 2n; if ((await ts(mid)) < DEADLINE) lo = mid; else hi = mid; }
+  const [a, b] = await Promise.all([client.getBlock({ blockNumber: lo }), client.getBlock({ blockNumber: hi })]);
+  return { lastBefore: a, firstAtOrAfter: b };
+}
+
 export async function buildSnapshot(client: PublicClient, rt: Runtime, onProgress: (done: number, total: number) => void = () => {}): Promise<SnapshotResult> {
   let fin;
   try { fin = await client.getBlock({ blockTag: "finalized" }); } catch (e) { return { ok: false, stop: "rpc", message: `Finalized block unavailable: ${(e as Error).message.split("\n")[0]}` }; }
-  const at = fin.number!;
-  const read = <T,>(fn: string, args: readonly unknown[] = []) => client.readContract({ address: rt.address, abi: rt.abi, functionName: fn, args, blockNumber: at } as never) as Promise<T>;
+  if (fin.timestamp < DEADLINE) return { ok: false, stop: "pre-cutoff", message: `Finalized block ${fin.number} is before the cutoff (2027-01-01 00:00 UTC). No snapshot exists yet.` };
   try {
+    const { lastBefore, firstAtOrAfter } = await cutoffBlocks(client, BigInt(rt.manifest.deployBlock), fin.number!);
+    if (!(lastBefore.timestamp < DEADLINE && firstAtOrAfter.timestamp >= DEADLINE && firstAtOrAfter.number === lastBefore.number! + 1n && firstAtOrAfter.parentHash === lastBefore.hash))
+      return { ok: false, stop: "incomplete", message: "Could not find adjacent blocks straddling the cutoff. Nothing exported." };
+    const at = lastBefore.number!;
+    const read = <T,>(fn: string, args: readonly unknown[] = [], blockNumber = at) => client.readContract({ address: rt.address, abi: rt.abi, functionName: fn, args, blockNumber } as never) as Promise<T>;
     const deadline = await read<bigint>("deadline");
     if (deadline !== DEADLINE) return { ok: false, stop: "incomplete", message: `Contract cutoff ${deadline} differs from the published 2027-01-01 00:00 UTC.` };
-    if (fin.timestamp < deadline) return { ok: false, stop: "pre-cutoff", message: `Finalized block ${at} is before the cutoff (2027-01-01 00:00 UTC). No snapshot exists yet.` };
-    const [count, wishesHash, snapshotHash, rulesHash] = await Promise.all([read<bigint>("wishCount"), read<Hash>("wishesHash"), read<Hash>("snapshotHash"), read<Hash>("rulesHash")]);
+    const [count, wishesHash, snapshotHash, rulesHash, total, countNow] = await Promise.all([
+      read<bigint>("wishCount"), read<Hash>("wishesHash"), read<Hash>("snapshotHash"), read<Hash>("rulesHash"), read<bigint>("totalGiftContributed"), read<bigint>("wishCount", [], fin.number!),
+    ]);
+    if (count !== countNow) return { ok: false, stop: "incomplete", message: `wishCount changed after the cutoff (${count} → ${countNow}). Inconsistent reads; nothing exported.` };
     if (count === 0n) return { ok: false, stop: "no-entries", message: "N = 0: no paid wishes. Nothing is judged or settled." };
+    const pageAbi = rawPageAbi(rt.abi);
     const entries: SnapshotEntry[] = [];
     for (let start = 0n; start < count; start += PAGE_SIZE) {
-      const page = await read<{ id: bigint; author: Address; slot: number; wish: string }[]>("wishesPage", [start, PAGE_SIZE]);
+      const page = await client.readContract({ address: rt.address, abi: pageAbi, functionName: "wishesPage", args: [start, PAGE_SIZE], blockNumber: at } as never) as unknown as { id: bigint; author: Address; slot: number; wish: Hex }[];
       if (!page.length) break;
-      for (const w of page) entries.push({ id: Number(w.id), owner: w.author, slot: Number(w.slot), text: w.wish, contentHash: keccak256(toBytes(w.wish)) });
+      for (const w of page) entries.push({ id: Number(w.id), owner: w.author, slot: Number(w.slot), bytes: w.wish, text: decodeWish(w.wish), contentHash: keccak256(w.wish) });
       onProgress(entries.length, Number(count));
     }
-    if (BigInt(entries.length) !== count) return { ok: false, stop: "incomplete", message: `Indexed ${entries.length} of ${count} paid wishes. Missing evidence; nothing exported.` };
-    for (let i = 0; i < entries.length; i++) {
-      if (entries[i].id !== i + 1) return { ok: false, stop: "incomplete", message: `Wish IDs are not contiguous at position ${i + 1}.` };
-      if (!entries[i].text.length) return { ok: false, stop: "incomplete", message: `Wish ${entries[i].id} has empty text.` };
-    }
-    const again = await client.getBlock({ blockNumber: at });
-    const nowFin = await client.getBlock({ blockTag: "finalized" });
-    if (again.hash !== fin.hash || nowFin.number! < at) return { ok: false, stop: "reorg", message: `Block ${at} changed from ${fin.hash} to ${again.hash}. Reorg rejected.` };
+    const problems = entryProblems(entries);
+    if (BigInt(entries.length) !== count) problems.unshift(`Indexed ${entries.length} of ${count} paid wishes`);
+    if (problems.length) return { ok: false, stop: "incomplete", message: `${problems[0]}. Missing or invalid evidence; nothing exported.` };
+    const rolling = rollingWishesHash(entries), commitment = snapshotCommitment(rt.chain.id, rt.address, entries.length, rolling, total);
+    if (rolling !== wishesHash.toLowerCase()) return { ok: false, stop: "incomplete", message: `Recomputed wishesHash ${rolling} differs from the contract's ${wishesHash}. Nothing exported.` };
+    if (commitment !== snapshotHash.toLowerCase()) return { ok: false, stop: "incomplete", message: `Recomputed snapshotHash ${commitment} differs from the contract's ${snapshotHash}. Nothing exported.` };
+    const [a2, b2, f2, finNow] = await Promise.all([client.getBlock({ blockNumber: at }), client.getBlock({ blockNumber: firstAtOrAfter.number! }), client.getBlock({ blockNumber: fin.number! }), client.getBlock({ blockTag: "finalized" })]);
+    if (a2.hash !== lastBefore.hash || b2.hash !== firstAtOrAfter.hash || f2.hash !== fin.hash || finNow.number! < fin.number!) return { ok: false, stop: "reorg", message: `Block hashes changed while reading (block ${at}: ${lastBefore.hash} → ${a2.hash}). Reorg rejected.` };
     const body = {
-      schema: SNAPSHOT_SCHEMA as typeof SNAPSHOT_SCHEMA, chainId: rt.chain.id, contract: rt.address, cutoff: Number(deadline), cutoffIso: new Date(Number(deadline) * 1000).toISOString(),
-      block: { number: at.toString(), hash: fin.hash!, timestamp: Number(fin.timestamp) }, finality: "finalized" as const,
-      onchain: { wishCount: count.toString(), wishesHash, snapshotHash, rulesHash }, entries,
+      schema: SNAPSHOT_SCHEMA as typeof SNAPSHOT_SCHEMA, chainId: rt.chain.id, contract: rt.address, round: 1 as const, cutoff: Number(deadline), cutoffIso: new Date(Number(deadline) * 1000).toISOString(),
+      cutoffBlocks: { lastBefore: ref(lastBefore), firstAtOrAfter: ref(firstAtOrAfter) }, finalized: { number: fin.number!.toString(), hash: fin.hash! }, finality: "finalized" as const,
+      onchain: { wishCount: count.toString(), totalGiftContributed: total.toString(), wishesHash, snapshotHash, rulesHash }, entries,
     };
-    const digest = await sha256Text(canonicalJson(body));
-    const snapshot = { ...body, digest };
+    const snapshot = { ...body, digest: await sha256Text(canonicalJson(body)) };
     return { ok: true, snapshot, bytes: JSON.stringify(snapshot, null, 1) };
   } catch (e) {
-    return { ok: false, stop: "rpc", message: `Read failed at block ${at}: ${(e as Error).message.split("\n")[0]}. Nothing exported.` };
+    return { ok: false, stop: "rpc", message: `Read failed: ${(e as Error).message.split("\n")[0]}. Nothing exported.` };
   }
 }
 
-/** Re-check an exported snapshot file: schema, contiguous IDs, content hashes and canonical digest. */
-export async function verifySnapshotFile(v: SnapshotExport): Promise<string[]> {
-  const errs: string[] = [];
-  if (v?.schema !== SNAPSHOT_SCHEMA) return ["not an imd-tree-snapshot-export-v1 file"];
-  if (v.cutoff !== Number(DEADLINE)) errs.push("cutoff differs");
-  if (v.block.timestamp < v.cutoff) errs.push("block is before the cutoff");
-  if (!v.entries.length) errs.push("N = 0");
-  v.entries.forEach((e, i) => { if (e.id !== i + 1) errs.push(`id ${e.id} out of order`); if (keccak256(toBytes(e.text)) !== e.contentHash) errs.push(`content hash of ${e.id} differs`); });
-  const { digest, ...body } = v;
+/** Purchase-level checks of verifySnapshot: contiguous IDs, nonzero buyers, unique slots < 10000, 1..280 raw bytes. */
+function entryProblems(entries: SnapshotEntry[]): string[] {
+  const out: string[] = [], slots = new Set<number>();
+  entries.forEach((e, i) => {
+    if (e.id !== i + 1) out.push(`Wish IDs are not contiguous at position ${i + 1}`);
+    if (/^0x0{40}$/i.test(e.owner)) out.push(`Wish ${e.id} has no buyer`);
+    if (!(e.slot >= 0 && e.slot < 10_000) || slots.has(e.slot)) out.push(`Wish ${e.id} has an invalid or repeated slot`);
+    slots.add(e.slot);
+    const n = (e.bytes.length - 2) / 2;
+    if (n < 1 || n > 280) out.push(`Wish ${e.id} has ${n} bytes, expected 1..280`);
+  });
+  return out.slice(0, 10);
+}
+
+/**
+ * Re-check an exported snapshot file: structure, domain, cutoff blocks, purchases, content hashes, recomputed
+ * commitments and canonical digest, then the same block hashes and contract state on the current chain.
+ * Without a chain view the file is refused: a self-consistent file is not evidence by itself.
+ */
+export async function verifySnapshotFile(v: unknown, chain: { client: PublicClient; rt: Runtime } | null): Promise<string[]> {
+  const schemaErrs = validateKind("snapshot-export", v);
+  if (schemaErrs.length) return schemaErrs.slice(0, 10);
+  const s = v as SnapshotExport, errs: string[] = [];
+  if (s.cutoff !== Number(DEADLINE)) errs.push("cutoff differs from 2027-01-01 00:00 UTC");
+  const { lastBefore: a, firstAtOrAfter: b } = s.cutoffBlocks;
+  if (!(a.timestamp < s.cutoff && b.timestamp >= s.cutoff && BigInt(b.number) === BigInt(a.number) + 1n && b.parentHash.toLowerCase() === a.hash.toLowerCase())) errs.push("cutoff blocks are not adjacent blocks straddling the cutoff");
+  if (BigInt(s.finalized.number) < BigInt(b.number)) errs.push("finalized block is before the cutoff successor");
+  if (String(s.entries.length) !== s.onchain.wishCount) errs.push(`onchain wishCount ${s.onchain.wishCount} differs from ${s.entries.length} entries`);
+  errs.push(...entryProblems(s.entries));
+  s.entries.forEach((e) => {
+    if (keccak256(e.bytes) !== e.contentHash.toLowerCase()) errs.push(`content hash of ${e.id} differs`);
+    if (decodeWish(e.bytes) !== e.text) errs.push(`text of ${e.id} is not its raw bytes`);
+  });
+  const rolling = rollingWishesHash(s.entries);
+  if (rolling !== s.onchain.wishesHash.toLowerCase()) errs.push("recomputed wishesHash differs from the recorded one");
+  if (snapshotCommitment(s.chainId, s.contract, s.entries.length, rolling, BigInt(s.onchain.totalGiftContributed)) !== s.onchain.snapshotHash.toLowerCase()) errs.push("recomputed snapshotHash differs from the recorded one");
+  const { digest, ...body } = s;
   if ((await sha256Text(canonicalJson(body))) !== digest) errs.push("canonical digest differs");
+  if (!chain) { errs.push("not checked against the chain: no chain view"); return errs.slice(0, 10); }
+  const { client, rt } = chain;
+  if (s.chainId !== rt.chain.id) errs.push(`chain ${s.chainId} is not ${rt.chain.id}`);
+  if (s.contract.toLowerCase() !== rt.address.toLowerCase()) errs.push(`contract ${s.contract} is not ${rt.address}`);
+  if (errs.length) return errs.slice(0, 10);
+  try {
+    const [ga, gb, gf, fin] = await Promise.all([client.getBlock({ blockNumber: BigInt(a.number) }), client.getBlock({ blockNumber: BigInt(b.number) }), client.getBlock({ blockNumber: BigInt(s.finalized.number) }), client.getBlock({ blockTag: "finalized" })]);
+    if (ga.hash !== a.hash.toLowerCase() || gb.hash !== b.hash.toLowerCase() || gf.hash !== s.finalized.hash.toLowerCase()) errs.push("block hashes differ from the canonical chain (reorg or another chain)");
+    if (fin.number! < BigInt(b.number)) errs.push("cutoff successor is not finalized on the current chain");
+    const read = <T,>(fn: string) => client.readContract({ address: rt.address, abi: rt.abi, functionName: fn, args: [], blockNumber: BigInt(a.number) } as never) as Promise<T>;
+    const [count, wh, sh, total] = await Promise.all([read<bigint>("wishCount"), read<Hash>("wishesHash"), read<Hash>("snapshotHash"), read<bigint>("totalGiftContributed")]);
+    if (count.toString() !== s.onchain.wishCount || wh.toLowerCase() !== s.onchain.wishesHash.toLowerCase() || sh.toLowerCase() !== s.onchain.snapshotHash.toLowerCase() || total.toString() !== s.onchain.totalGiftContributed)
+      errs.push("count or commitments differ from the contract at the cutoff block");
+  } catch (e) { errs.push(`chain evidence unavailable: ${(e as Error).message.split("\n")[0]}`); }
   return errs.slice(0, 10);
 }
+
+export const entryBytesHex = (text: string) => bytesToHex(new TextEncoder().encode(text));

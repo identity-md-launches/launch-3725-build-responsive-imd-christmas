@@ -1,6 +1,7 @@
 // Judging evidence: agent identities come from IMD submission records, scores from the raw report files.
 // A report is accepted only when the whole file is the report object. Fenced JSON inside prose is
 // malformed; extracting the object locally does not make it an accepted report.
+import { MAX_REPORT_BYTES, REPORT_SCHEMA, type AttemptContext } from "./goal";
 import { decodePackedScores, rankTotals, validateKind } from "./validate";
 
 export const PANEL = 50;
@@ -11,6 +12,7 @@ export interface ReportRow {
   item: number; taskKey: string; agentId: string | null; submissionHash: string | null; attempts: string;
   status: ReportStatus; problem: string | null; url: string | null; fileHash: string | null; totals: Map<number, number> | null;
 }
+export interface PanelFile { text: string | null; url: string; hash: string; submissionHash: string | null }
 export interface PanelCheck { rows: ReportRow[]; valid: number; distinctAgents: number; complete: boolean; blocking: ReportRow[]; winners: number[] | null; ranking: { id: number; total: number }[] | null }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -38,14 +40,22 @@ export function parseRehearsalReport(text: string, taskKey: string, ids: number[
   return { totals };
 }
 
-/** Parse one production report (imd-tree-report-v1, packed scores in snapshot order). */
-export function parseProductionReport(text: string, taskKey: string, ids: number[]): { totals: Map<number, number> } | { status: ReportStatus; problem: string } {
+/**
+ * Parse one production report exactly as decodeReport() in judging/protocol/index.mjs: at most 64,000 bytes of
+ * strict UTF-8, and with ASCII whitespace removed the text must equal the canonical envelope
+ * {schema, chain, contract, round, attempt, snapshot, rules, taskKey, scores} of the frozen active attempt.
+ */
+export function parseProductionReport(text: string, taskKey: string, ids: number[], ctx?: AttemptContext | null): { totals: Map<number, number> } | { status: ReportStatus; problem: string } {
+  if (!ctx) return { status: "invalid", problem: "No frozen attempt context (chain, contract, round, attempt, snapshot, rules) to check the report against." };
+  if (new TextEncoder().encode(text).length > MAX_REPORT_BYTES) return { status: "invalid", problem: `Report is over ${MAX_REPORT_BYTES} bytes.` };
   let value: unknown;
   try { value = JSON.parse(text); } catch { return { status: "malformed", problem: "Not a JSON report object." }; }
   const errs = validateKind("tree-report", value);
   if (errs.length) return { status: "invalid", problem: errs[0] };
   const r = value as { taskKey: string; scores: string };
   if (r.taskKey !== taskKey) return { status: "invalid", problem: `Report names ${r.taskKey}, expected ${taskKey}.` };
+  const envelope = JSON.stringify({ schema: REPORT_SCHEMA, ...ctx, taskKey, scores: r.scores });
+  if (text.replace(/[\t\n\r ]+/g, "") !== envelope) return { status: "invalid", problem: "Report envelope mismatch: chain, contract, round, attempt, snapshot or rules differ from the frozen attempt, or extra fields." };
   try {
     const triples = decodePackedScores(r.scores, ids.length);
     return { totals: new Map(ids.map((id, i) => [id, triples[i][0] + triples[i][1] + triples[i][2]])) };
@@ -57,8 +67,8 @@ export function parseProductionReport(text: string, taskKey: string, ids: number
  * `files` maps a judge task to its raw report text and evidence URL.
  */
 export function checkPanel(
-  submissions: Submission[], files: Map<string, { text: string | null; url: string; hash: string }>, ids: number[],
-  parse: typeof parseRehearsalReport = parseRehearsalReport,
+  submissions: Submission[], files: Map<string, PanelFile>, ids: number[],
+  parse: (text: string, taskKey: string, ids: number[]) => ReturnType<typeof parseRehearsalReport> = parseRehearsalReport,
 ): PanelCheck {
   const rows: ReportRow[] = [];
   const seenAgents = new Map<string, number>();
@@ -76,6 +86,8 @@ export function checkPanel(
     if (seenAgents.has(agentId)) { row.status = "duplicate-agent"; row.problem = `Agent ${agentId} also judged item ${seenAgents.get(agentId)}.`; rows.push(row); continue; }
     seenAgents.set(agentId, item);
     if (!f || f.text == null) { row.status = "missing"; row.problem = "Report file missing from the evidence."; rows.push(row); continue; }
+    // The report counts only as the artifact of this accepted submission: the result file must name its hash.
+    if (f.submissionHash !== sub.hash) { row.status = "unaccepted"; row.problem = `Report file belongs to submission ${f.submissionHash ?? "none"}, not the accepted submission ${sub.hash}.`; rows.push(row); continue; }
     const parsed = parse(f.text, taskKey, ids);
     if ("status" in parsed) { row.status = parsed.status; row.problem = parsed.problem; } else row.totals = parsed.totals;
     rows.push(row);

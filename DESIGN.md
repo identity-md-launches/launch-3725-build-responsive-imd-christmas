@@ -52,6 +52,9 @@ A night courtyard around a lit 3D fir. The WebGL scene fills the whole viewport 
 - **Status notes**: `.note` (muted, 13px), `.note.err` with `role="alert"` for unavailable reads, and `.note.warn` for the judging-pending phase.
 - **Tx card (`.card.tx`)**: walks simulating → confirm in wallet → pending (explorer link) → done (summaries from events) / reverted / cancelled / replaced / error. A pending hash is kept in localStorage and resumed after a reload.
 
+- **Stale data notice (`[data-testid=public-stale]`)**: a `.note.err` with `role="alert"` at the top of the open sheet on every public-data panel (except Wishes, which has its own). It shows the failed read, the retained block and UTC time, says "older snapshot, not current", and has a Refresh link. The footer then says "Older snapshot (latest read failed) at block N".
+- **Goal review card (`[data-testid=goal-review]`)**: a `.card` region under Operator › Import operator files. It shows the requestKey, objective, the 50 task keys, projection URL and hash, output, workers, the active attempt and the frozen rubric in a `<details>`, then whether the returned Goal ID is admitted for that request with the fee paid.
+- **Precondition lists (`.pre li`)**: `overflow-wrap: anywhere; min-width: 0`, so full addresses and hashes wrap inside the 320px sheet and never scroll it sideways.
 ## Responsive behaviour
 
 - **Desktop (>760px)**: the side panel is 400px wide and fixed at the right (top 84px, bottom 16px). It is open by default. The dock (strip and actions) sits bottom-left beside it, and the scene reframes the tree into the space left free.

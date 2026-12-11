@@ -16,6 +16,7 @@ Site: <https://christmastree.imd.site/>. Contract: [`0xfe324945bf6dd21f293cfadea
 | `docs/ACCEPTANCE.md` | Each requirement: run, simulated, or not run |
 | `docs/service/` | [HTTP interface](docs/service/API.md) and [operations](docs/service/OPERATIONS.md) |
 | `docs/owner/setup-proposals.json` | Unsigned owner transactions, for review only |
+| `dist/release-inventory.json` | Tested source tree (git tree ID of `web/`), and path, size and SHA-256 of every exported file. Embedded in the same-name `job.continue` request |
 | `VALIDATION.md`, `DESIGN.md` | Test evidence and the design system |
 
 ## Install, preview, rebuild
@@ -26,7 +27,7 @@ Node 24.
 cd web
 npm ci
 npm run dev        # local development
-npm run build      # typecheck, build, write imd-deployment.json, copy to ../dist
+npm run build      # typecheck, build, write imd-deployment.json and release-inventory.json, copy to ../dist
 npm run preview    # serve the build at http://localhost:4173
 npm test
 ```

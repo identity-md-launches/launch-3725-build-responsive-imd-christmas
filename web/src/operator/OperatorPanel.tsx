@@ -12,9 +12,10 @@ import {
   continuationRequest, download, fetchService, loadInventory, loadServiceUrl, readProjectHead, REHEARSAL_DIR, REHEARSAL_JOB, runFreeCheck,
   saveServiceUrl, validateServiceUrl, type Fetched, type Inventory,
 } from "./adapter";
-import { checkPanel, judgeFiles, parseProductionReport, parseRehearsalReport, type PanelCheck, type ResultFile, type Submission } from "./reports";
-import { verifySettlement, type SettlementReview } from "./settlement";
-import { buildSnapshot, verifySnapshotFile, type SnapshotExport } from "./snapshot";
+import { attemptContext, reviewAdmission, reviewGoalBody, TASK_KEYS, TEMPLATE_HASH, uuidWord, type AttemptContext } from "./goal";
+import { checkPanel, judgeFiles, parseProductionReport, parseRehearsalReport, type PanelCheck, type PanelFile, type ResultFile, type Submission } from "./reports";
+import { verifySettlement, type OracleBinding, type SettlementReview } from "./settlement";
+import { buildSnapshot, projectionHash, verifySnapshotFile, type SnapshotExport } from "./snapshot";
 import { detectKind, KINDS, sha256Text } from "./validate";
 
 interface Imported { name: string; kind: string | null; value: unknown; raw: string; errors: string[]; sha256: string }
@@ -24,18 +25,20 @@ export interface OperatorProps {
 }
 const REHEARSAL_IDS = Array.from({ length: 12 }, (_, i) => i + 1);
 
-async function loadEvidence(base: string | null, result: { files: ResultFile[] }, submissions: { submissions: Submission[] }, ids: number[], production: boolean): Promise<PanelCheck> {
-  const files = new Map<string, { text: string | null; url: string; hash: string }>();
+const bytesToUuid = (h: string) => { const r = h.slice(2).toLowerCase(); return /^[0-9a-f]{32}$/.test(r) && /[1-9a-f]/.test(r) ? `${r.slice(0, 8)}-${r.slice(8, 12)}-${r.slice(12, 16)}-${r.slice(16, 20)}-${r.slice(20)}` : null; };
+
+async function loadEvidence(base: string | null, result: { files: ResultFile[] }, submissions: { submissions: Submission[] }, ids: number[], ctx: AttemptContext | null): Promise<PanelCheck> {
+  const files = new Map<string, PanelFile>();
   await Promise.all([...judgeFiles(result.files)].map(async ([task, f]) => {
     let text: string | null = null;
     try {
-      const res = await fetch(base ? `${base}/artifacts/${f.hash}` : f.url);
+      const res = await fetch(base ? `${base}/reports/${f.hash}` : f.url);
       const bytes = new Uint8Array(await res.arrayBuffer());
       if (res.ok && (await sha256Text(bytes)) === f.hash) text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch { text = null; }
-    files.set(task, { text, url: f.url, hash: f.hash });
+    files.set(task, { text, url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null });
   }));
-  return checkPanel(submissions.submissions, files, ids, production ? parseProductionReport : parseRehearsalReport);
+  return checkPanel(submissions.submissions, files, ids, base ? parseRehearsalReport : (t, k, i) => parseProductionReport(t, k, i, ctx));
 }
 
 export function OperatorPanel(p: OperatorProps) {
@@ -54,73 +57,117 @@ export function OperatorPanel(p: OperatorProps) {
   const [inv, setInv] = useState<Inventory | null | undefined>(undefined);
   const [head, setHead] = useState<{ head: string | null; error: string | null } | null>(null);
   const [check, setCheck] = useState<Fetched | null>(null);
+  const [ctx, setCtx] = useState<{ ctx: AttemptContext | null; error: string | null }>({ ctx: null, error: null });
 
   // Any network or account change discards a prepared review: it must be re-read and simulated again.
   useEffect(() => { if (review && review.scope !== scope) { setReview(null); setReviewNote("Network or account changed. The prepared transaction was discarded; review it again."); } }, [scope, review]);
   useEffect(() => { void loadInventory().then(setInv); }, []);
+  // The frozen attempt context every report and projection must name, read at the same confirmed block.
+  const active = tree?.activeAttempt ?? 0n;
+  useEffect(() => {
+    if (!tree || active === 0n) { setCtx({ ctx: null, error: tree ? "No active attempt." : null }); return; }
+    let live = true;
+    (client.readContract({ address: rt.address, abi: rt.abi, functionName: "snapshotHash", args: [], blockNumber: tree.blockNumber } as never) as Promise<Hex>)
+      .then((snapshot) => { if (live) setCtx({ ctx: attemptContext(rt.chain.id, rt.address, active, snapshot, tree.rulesHash), error: null }); })
+      .catch((e) => { if (live) setCtx({ ctx: null, error: `Attempt context unavailable: ${(e as Error).message.split("\n")[0]}` }); });
+    return () => { live = false; };
+  }, [client, rt, active, tree?.blockNumber]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void showRehearsal(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function showRehearsal() {
     setPanel({ label: `Rehearsal job ${REHEARSAL_JOB}`, check: null, error: null });
     try {
       const [result, subs] = await Promise.all([fetch(`${REHEARSAL_DIR}/result.json`).then((r) => r.json()), fetch(`${REHEARSAL_DIR}/submissions.json`).then((r) => r.json())]);
-      setPanel({ label: `Rehearsal job ${REHEARSAL_JOB}`, check: await loadEvidence(REHEARSAL_DIR, result, subs, REHEARSAL_IDS, false), error: null });
+      setPanel({ label: `Rehearsal job ${REHEARSAL_JOB}`, check: await loadEvidence(REHEARSAL_DIR, result, subs, REHEARSAL_IDS, null), error: null });
     } catch (e) { setPanel({ label: `Rehearsal job ${REHEARSAL_JOB}`, check: null, error: `Bundled rehearsal evidence unavailable: ${(e as Error).message}` }); }
   }
 
   const byKind = (k: string) => imports.filter((i) => i.kind === k && !i.errors.length).map((i) => i.value).at(-1) as Record<string, unknown> | undefined;
+  const lastRecord = (step: string) => imports.filter((i) => i.kind === "service-judging-request" && !i.errors.length && (i.value as { step?: string }).step === step).map((i) => i.value).at(-1);
   const termsArgs = useMemo(() => {
-    const v = byKind("owner-setup-proposals") as { transactions?: { functionName: string; data: Hex; to: string }[] } | undefined;
-    const single = byKind("owner-proposal") as { functionName: string; data: Hex; to: string } | undefined;
-    const t = v?.transactions?.find((x) => x.functionName === "setJudgingTerms") ?? (single?.functionName === "setJudgingTerms" ? single : undefined);
-    if (!t || t.to.toLowerCase() !== rt.address.toLowerCase()) return null;
-    try { const d = decodeFunctionData({ abi: rt.abi, data: t.data }); return d.functionName === "setJudgingTerms" ? d.args ?? null : null; } catch { return null; }
+    try {
+      const v = byKind("owner-setup-proposals") as { transactions?: { functionName: string; data: Hex; to: string }[] } | undefined;
+      const single = byKind("owner-proposal") as { functionName: string; data: Hex; to: string } | undefined;
+      const t = v?.transactions?.find((x) => x.functionName === "setJudgingTerms") ?? (single?.functionName === "setJudgingTerms" ? single : undefined);
+      if (!t || typeof t.to !== "string" || typeof t.data !== "string" || t.to.toLowerCase() !== rt.address.toLowerCase()) return null;
+      const d = decodeFunctionData({ abi: rt.abi, data: t.data });
+      return d.functionName === "setJudgingTerms" ? d.args ?? null : null;
+    } catch { return null; }
   }, [imports]); // eslint-disable-line react-hooks/exhaustive-deps
-  const goalBody = byKind("goal-body") as { input: { items: unknown[] } } | undefined;
-  const admitted = (byKind("goal-admitted") ?? (() => { const r = byKind("service-judging-request") as { step?: string; status?: string; jobId?: string } | undefined; return r?.step === "goal" && r.status === "admitted" && r.jobId ? { jobId: r.jobId } : undefined; })()) as { jobId: string } | undefined;
-  const goal = admitted && goalBody && uuidToBytes16(admitted.jobId) ? { jobId: admitted.jobId, bytes16: uuidToBytes16(admitted.jobId)!, items: goalBody.input.items.length } : null;
+  // A snapshot counts only when verified against the chain (own export, or an import that passed verifySnapshotFile).
+  const snapFile = (imports.filter((i) => i.kind === "snapshot-export" && !i.errors.length).map((i) => i.value).at(-1) as SnapshotExport | undefined) ?? snap.file;
+  const snapMatches = !!snapFile && !!ctx.ctx && snapFile.onchain.snapshotHash.toLowerCase() === ctx.ctx.snapshot;
+  const expectedProjection = snapMatches ? projectionHash(snapFile!, ctx.ctx!) : null;
+  const goalBodyRaw = imports.filter((i) => i.kind === "goal-body").map((i) => i.value).at(-1);
+  const goalReview = goalBodyRaw === undefined ? null : reviewGoalBody(goalBodyRaw, expectedProjection);
+  const admission = reviewAdmission(lastRecord("goal") ?? null, goalReview, active);
+  const goal = goalReview || lastRecord("goal") ? {
+    reviewed: !!goalReview?.ok, reviewErrors: goalReview?.errors ?? ["No Goal body imported."], jobId: admission.jobId,
+    bytes16: admission.ok && admission.jobId ? uuidToBytes16(admission.jobId) : null, admitted: admission.ok, admissionErrors: admission.errors,
+  } : null;
 
   const steps = tree ? ownerSteps(rt, tree, {
-    release: rt.manifest.release, caller: address, now: tree.blockTime, bindWindow: 3600n, termsArgs, goal, feeApproved: false,
+    release: rt.manifest.release, caller: address, now: tree.blockTime, bindWindow: 3600n, termsArgs, goal, feeApproved: admission.ok && admission.feeApproved,
     settlementSupported: !!settle?.supported, settlementArgs: settle?.supported && settle.attestation ? [settle.attestation, settle.signature] : null, claimable: p.claimable,
   }) : [];
 
   async function onFiles(list: FileList | null) {
     if (!list) return;
     const out: Imported[] = [];
+    // Every file is untrusted: any failure is listed as refused and never reaches the review or the tree.
     for (const f of Array.from(list).slice(0, 20)) {
-      const raw = f.size > 8_000_000 ? "" : await f.text();
-      const d = raw ? detectKind(raw) : { kind: null, value: null, errors: ["File larger than 8 MB"] };
-      if (!d.kind && (d.value as SnapshotExport | null)?.schema === "imd-tree-snapshot-export-v1") {
-        const errs = await verifySnapshotFile(d.value as SnapshotExport);
-        out.push({ name: f.name, kind: errs.length ? null : "snapshot-export", value: d.value, raw, errors: errs, sha256: await sha256Text(raw) });
-        continue;
+      let raw = "";
+      try {
+        raw = f.size > 8_000_000 ? "" : await f.text();
+        const d = raw ? detectKind(raw) : { kind: null, value: null, errors: ["File larger than 8 MB"] };
+        if (!d.kind && (d.value as { schema?: unknown } | null)?.schema === "imd-tree-snapshot-export-v2") d.errors = await verifySnapshotFile(d.value, null);
+        if (d.kind === "snapshot-export") {
+          const errs = await verifySnapshotFile(d.value, { client, rt });
+          out.push({ name: f.name, kind: "snapshot-export", value: d.value, raw, errors: errs, sha256: await sha256Text(raw) });
+          continue;
+        }
+        out.push({ name: f.name, kind: d.kind, value: d.value, raw, errors: d.kind ? [] : d.errors, sha256: await sha256Text(raw) });
+      } catch (e) {
+        out.push({ name: f.name, kind: null, value: null, raw, errors: [`refused: ${(e as Error).message.split("\n")[0]}`], sha256: raw ? await sha256Text(raw).catch(() => "") : "" });
       }
-      out.push({ name: f.name, kind: d.kind, value: d.value, raw, errors: d.kind ? [] : d.errors, sha256: await sha256Text(raw) });
     }
     setImports((x) => [...x, ...out]);
   }
 
   async function verifyImportedPanel() {
     const result = byKind("imd-job-result") as { files: ResultFile[] } | undefined, subs = byKind("imd-job-submissions") as { submissions: Submission[] } | undefined;
-    const s = imports.find((i) => i.kind === "snapshot-export")?.value as SnapshotExport | undefined ?? snap.file;
-    if (!result || !subs) { setPanel({ label: "Imported Goal", check: null, error: "Import the Goal's IMD result and submissions files first." }); return; }
-    if (!s) { setPanel({ label: "Imported Goal", check: null, error: "A finalized snapshot (exported or imported) is required: reports must cover every snapshot ID." }); return; }
-    setPanel({ label: "Imported Goal", check: await loadEvidence(null, result, subs, s.entries.map((e) => e.id), true), error: null });
+    const s = snapFile;
+    const err = (error: string) => setPanel({ label: "Imported Goal", check: null, error });
+    if (!result || !subs) return err("Import the Goal's IMD result and submissions files first.");
+    if (!s) return err("A finalized snapshot verified against the chain (exported or imported) is required: reports must cover every snapshot ID.");
+    if (!ctx.ctx) return err(`The frozen attempt context is required to check reports: ${ctx.error ?? "unavailable"}`);
+    if (!snapMatches) return err("The snapshot's snapshotHash is not the active attempt's.");
+    const attempt = tree?.attempts.find((a) => a.id === Number(active));
+    const bound = attempt ? bytesToUuid(attempt.goalId) : null;
+    if (!bound) return err("No Goal is bound to the active attempt, so the result cannot be matched to it.");
+    const rj = String((result as { jobId?: unknown }).jobId), sj = String((subs as { jobId?: unknown }).jobId);
+    if (rj !== bound || sj !== bound) return err(`Result job ${rj} and submissions job ${sj} must both be the bound Goal ${bound}.`);
+    if (admission.jobId && admission.jobId !== bound) return err(`The admitted Goal ${admission.jobId} is not the bound Goal ${bound}.`);
+    setPanel({ label: "Imported Goal", check: await loadEvidence(null, result, subs, s.entries.map((e) => e.id), ctx.ctx), error: null });
   }
 
   async function doSnapshot() {
     setSnap({ text: "Reading the finalized block…", tone: "" }); setProgress(null);
     const r = await buildSnapshot(client, rt, (d, t) => setProgress([d, t]));
     if (!r.ok) { setSnap({ text: r.message, tone: r.stop === "pre-cutoff" || r.stop === "no-entries" ? "warn" : "err" }); return; }
-    download(`imd-tree-snapshot-${r.snapshot.block.number}.json`, r.bytes);
-    setSnap({ text: `Exported ${r.snapshot.entries.length} paid wishes at finalized block ${r.snapshot.block.number} (${r.snapshot.block.hash}). Canonical digest ${r.snapshot.digest}.`, tone: "ok", file: r.snapshot });
+    download(`imd-tree-snapshot-${r.snapshot.cutoffBlocks.lastBefore.number}.json`, r.bytes);
+    setSnap({ text: `Exported ${r.snapshot.entries.length} paid wishes at the last pre-cutoff block ${r.snapshot.cutoffBlocks.lastBefore.number} (${r.snapshot.cutoffBlocks.lastBefore.hash}), finalized through ${r.snapshot.finalized.number}. Recomputed wishesHash and snapshotHash match the contract. Canonical digest ${r.snapshot.digest}.`, tone: "ok", file: r.snapshot });
   }
 
   async function doVerifySettlement() {
     const s = (byKind("service-settlement") as { transaction: { to: string; data: Hex } } | undefined) ?? (svcData.settlement?.ok ? svcData.settlement.value as { transaction: { to: string; data: Hex } } : undefined);
     if (!s) { setSettle({ checks: [{ id: "input", label: "A signed result is available", ok: false, detail: "Import the operator's /v1/settlement file or fetch it from the operator service." }], supported: false, attestation: null, signature: null, winners: [], block: null }); return; }
-    setSettle(await verifySettlement(client, rt, s.transaction, { expectedWinners: panel.label === "Imported Goal" && panel.check?.complete ? panel.check.winners : null, caller: address }));
+    const o = lastRecord("oracle") as { status?: string; oracleRequestId?: string | null; jobId?: string | null } | undefined;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const binding: OracleBinding | null = o?.status === "admitted" && o.oracleRequestId && uuid.test(o.oracleRequestId) && o.jobId && uuid.test(o.jobId) && snapFile && snapMatches
+      ? { requestId: uuidWord(o.oracleRequestId), panelJobId: uuidWord(o.jobId), fromBlock: BigInt(rt.manifest.deployBlock), toBlock: BigInt(snapFile.cutoffBlocks.lastBefore.number), blockHash: snapFile.cutoffBlocks.lastBefore.hash }
+      : null;
+    setSettle(await verifySettlement(client, rt, s.transaction, { expectedWinners: panel.label === "Imported Goal" && panel.check?.complete ? panel.check.winners : null, binding, caller: address }));
   }
 
   async function doReview(s: Step) {
@@ -201,7 +248,22 @@ export function OperatorPanel(p: OperatorProps) {
         <ul className="list" data-testid="imports">{imports.map((i, n) => <li key={n}><strong>{i.name}</strong> {i.kind && !i.errors.length ? <span className="ok">{i.kind}</span> : <span className="err">refused</span>} <span className="mono small">sha256 {i.sha256.slice(0, 16)}</span>
           {i.errors.length > 0 && <ul className="hint">{i.errors.slice(0, 4).map((e) => <li key={e}>{e}</li>)}</ul>}
           <button className="link" onClick={() => download(i.name, i.raw)}>Keep raw copy</button></li>)}</ul>
-        {goalBody && <p className="note">Goal body reviewed: {goalBody.input.items.length} fixed items. {admitted ? <>Returned Goal ID <span className="mono">{admitted.jobId}</span>.</> : "No Goal ID returned yet."}</p>}
+        {goalReview && <div className="card" data-testid="goal-review" role="region" aria-label="Goal review">
+          <h3>Goal body {goalReview.ok ? "reviewed" : "blocked"}</h3>
+          {goalReview.ok ? <p className="note ok">Exactly the fixed template {TEMPLATE_HASH.slice(0, 18)}… with the verified snapshot's projection.</p>
+            : <ul className="pre">{goalReview.errors.slice(0, 6).map((e) => <li key={e} className="warn">✗ {e}</li>)}</ul>}
+          {goalReview.input && <dl className="facts">
+            <dt>requestKey</dt><dd className="mono wrap">{goalReview.requestKey}</dd>
+            <dt>Objective</dt><dd>{goalReview.input.objective}</dd>
+            <dt>Tasks</dt><dd>{goalReview.input.items.length} items, {goalReview.input.items[0]?.key} … {goalReview.input.items.at(-1)?.key}{goalReview.input.items.every((x, i) => x.key === TASK_KEYS[i]) ? "" : " (not the fixed keys)"}</dd>
+            <dt>Projection</dt><dd className="mono wrap">{goalReview.projectionUrl ?? "none"}</dd>
+            <dt>Projection hash</dt><dd className="mono wrap">{goalReview.projectionHash ?? "none"}{expectedProjection ? "" : " (no verified snapshot to compare)"}</dd>
+            <dt>Output</dt><dd>{goalReview.input.output.format}, up to {goalReview.input.output.maxBytes} bytes, {goalReview.input.workers} workers</dd>
+            <dt>Attempt</dt><dd>{active ? `#${active}` : "none active"}</dd>
+          </dl>}
+          {goalReview.input && <details><summary>Frozen rubric (brief)</summary><p className="small wrap">{goalReview.input.brief}</p></details>}
+          <p className={`note ${admission.ok ? "ok" : "warn"}`} data-testid="goal-admission">{admission.ok ? <>Returned Goal ID <span className="mono">{admission.jobId}</span> admitted for this request, fee paid by {admission.payer}.</> : `Not bindable: ${admission.errors[0]}`}</p>
+        </div>}
       </details>
 
       <details className="advanced">

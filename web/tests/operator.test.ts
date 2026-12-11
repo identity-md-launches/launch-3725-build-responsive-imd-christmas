@@ -2,10 +2,8 @@
 // service URL validation and the job.continue request. No network: evidence is read from the bundled files.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { PublicClient } from "viem";
-import { checkPanel, judgeFiles, parseRehearsalReport, type Submission } from "../src/operator/reports";
+import { checkPanel, judgeFiles, parseRehearsalReport, type PanelFile, type Submission } from "../src/operator/reports";
 import { canonicalJson, detectKind, rankTotals, sha256Text, validateKind } from "../src/operator/validate";
-import { buildSnapshot } from "../src/operator/snapshot";
 import { continuationRequest, validateServiceUrl } from "../src/operator/adapter";
 import { ownerSteps, signatureOf } from "../src/operator/actions";
 import abi from "../public/abi/ImdChristmasTreeV3.json";
@@ -16,15 +14,18 @@ const DIR = "public/evidence/rehearsal-5754615d";
 const result = JSON.parse(readFileSync(`${DIR}/result.json`, "utf8"));
 const subs = JSON.parse(readFileSync(`${DIR}/submissions.json`, "utf8"));
 const rehearsalFiles = () => {
-  const m = new Map<string, { text: string | null; url: string; hash: string }>();
-  for (const [task, f] of judgeFiles(result.files)) m.set(task, { text: readFileSync(`${DIR}/artifacts/${f.hash}`, "utf8"), url: f.url, hash: f.hash });
+  const m = new Map<string, PanelFile>();
+  for (const [task, f] of judgeFiles(result.files)) m.set(task, { text: readFileSync(`${DIR}/reports/${f.hash}`, "utf8"), url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null });
   return m;
 };
 const IDS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 describe("rehearsal evidence (job 5754615d)", () => {
   it("keeps every raw artifact byte-identical to its IMD hash", async () => {
-    for (const name of readdirSync(`${DIR}/artifacts`)) expect(await sha256Text(readFileSync(`${DIR}/artifacts/${name}`))).toBe(name);
+    const names = readdirSync(`${DIR}/reports`);
+    expect(names).toHaveLength(50);
+    for (const name of names) expect(await sha256Text(readFileSync(`${DIR}/reports/${name}`))).toBe(name);
+    for (const [, f] of judgeFiles(result.files)) expect(names).toContain(f.hash);
     expect(validateKind("imd-job-result", result)).toEqual([]);
     expect(validateKind("imd-job-submissions", subs)).toEqual([]);
   });
@@ -56,7 +57,7 @@ describe("panel rules", () => {
   const report = (task: string, ids: number[], f = (id: number) => [id % 41, 3, 4]) => JSON.stringify({ schema: "tree-rehearsal-v1", task, scores: ids.map((id) => ({ id, sincerity: f(id)[0], originality: f(id)[1], impact: f(id)[2] })) });
   const files = (ids: number[], over: Record<string, string | null> = {}) => new Map(Array.from({ length: 50 }, (_, i) => {
     const t = `judge-${String(i + 1).padStart(2, "0")}`;
-    return [t, { text: t in over ? over[t] : report(t, ids), url: `https://api.imd.fun/artifacts/${t}`, hash: "b".repeat(64) }] as const;
+    return [t, { text: t in over ? over[t] : report(t, ids), url: `https://api.imd.fun/artifacts/${t}`, hash: "b".repeat(64), submissionHash: "a".repeat(64) }] as const;
   }));
   const agents = Array.from({ length: 50 }, (_, i) => String(1000 + i));
   it("50 valid reports from 50 agents rank by sum, ties by ascending ID, min(10,N) winners", () => {
@@ -88,41 +89,7 @@ describe("schemas, snapshot, adapter and owner steps", () => {
     expect(canonicalJson({ b: 1, a: [2, { d: 1, c: 2n }] })).toBe('{"a":[2,{"c":"2","d":1}],"b":1}');
   });
   const rt = { chain: { id: 1 }, address: "0xfe324945bf6dd21f293cfadeabf2515a76874055", abi, manifest: { expectedOwner: "0x48E4E74fE1d0c14404cEB57B9fec5b21329C6ec9" } } as unknown as Runtime;
-  const stub = (o: { ts?: bigint; count?: bigint; pages?: number; hashAfter?: string; fail?: boolean }) => {
-    let blockCalls = 0;
-    return {
-      getBlock: async (q: { blockTag?: string; blockNumber?: bigint }) => { if (o.fail) throw new Error("all RPCs down"); blockCalls++; return { number: 100n, hash: q.blockNumber && o.hashAfter && blockCalls > 1 ? o.hashAfter : "0x" + "11".repeat(32), timestamp: o.ts ?? 1798761700n }; },
-      readContract: async ({ functionName, args }: { functionName: string; args: bigint[] }) => {
-        if (functionName === "deadline") return 1798761600n;
-        if (functionName === "wishCount") return o.count ?? 3n;
-        if (functionName === "wishesPage") return args[0] === 0n ? Array.from({ length: o.pages ?? Number(o.count ?? 3n) }, (_, i) => ({ id: BigInt(i + 1), author: "0x" + "22".repeat(20), slot: i, wish: `w${i}` })) : [];
-        return "0x" + "00".repeat(32);
-      },
-    } as unknown as PublicClient;
-  };
-  it("snapshot stops before the cutoff, at N=0, on missing pages, on a reorg and on RPC failure", async () => {
-    expect(await buildSnapshot(stub({ ts: 1798761599n }), rt)).toMatchObject({ ok: false, stop: "pre-cutoff" });
-    expect(await buildSnapshot(stub({ count: 0n }), rt)).toMatchObject({ ok: false, stop: "no-entries" });
-    expect(await buildSnapshot(stub({ count: 3n, pages: 2 }), rt)).toMatchObject({ ok: false, stop: "incomplete" });
-    expect(await buildSnapshot(stub({ hashAfter: "0x" + "99".repeat(32) }), rt)).toMatchObject({ ok: false, stop: "reorg" });
-    expect(await buildSnapshot(stub({ fail: true }), rt)).toMatchObject({ ok: false, stop: "rpc" });
-    const ok = await buildSnapshot(stub({}), rt);
-    expect(ok.ok).toBe(true);
-    if (ok.ok) { expect(ok.snapshot.entries).toHaveLength(3); expect(ok.snapshot.digest).toMatch(/^[0-9a-f]{64}$/); }
-  });
-  it("supports all 10,000 entries in one snapshot", async () => {
-    const big = stub({ count: 10_000n });
-    let page = 0;
-    (big as unknown as { readContract: unknown }).readContract = async ({ functionName, args }: { functionName: string; args: bigint[] }) => {
-      if (functionName === "deadline") return 1798761600n;
-      if (functionName === "wishCount") return 10_000n;
-      if (functionName === "wishesPage") { page++; return Array.from({ length: 100 }, (_, i) => ({ id: args[0] + BigInt(i) + 1n, author: "0x" + "22".repeat(20), slot: Number(args[0]) + i, wish: "x" })); }
-      return "0x" + "00".repeat(32);
-    };
-    const r = await buildSnapshot(big, rt);
-    expect(r.ok && r.snapshot.entries.length).toBe(10_000);
-    expect(page).toBe(100);
-  });
+  // Snapshot failure modes, N=0, reorgs and 10,000 entries are in tests/revision.test.ts.
   it("validates operator-set service URLs", () => {
     expect(validateServiceUrl("https://judging.example.org/").ok).toBe(true);
     for (const bad of ["http://judging.example.org", "https://u:p@x.org", "https://localhost", "https://x.org/?a=1", "nope"]) expect(validateServiceUrl(bad).ok).toBe(false);

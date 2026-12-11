@@ -5,7 +5,7 @@ import { type Abi, type AbiFunction, type AbiParameter, type Address, type Publi
 import type { Runtime } from "../config";
 import type { TreeState } from "../chain";
 import { formatEth, ZERO, ZERO32 } from "../lib";
-import { openGates, purchasesAllowed, releaseProblems, type ReleaseRecord } from "../release";
+import { openGates, purchasesAllowed, termsProblems, type ReleaseRecord } from "../release";
 
 const fmtType = (p: AbiParameter): string => (p.type.startsWith("tuple") ? `(${((p as { components?: AbiParameter[] }).components ?? []).map(fmtType).join(",")})${p.type.slice(5)}` : p.type);
 export function signatureOf(abi: Abi, name: string): string {
@@ -24,7 +24,9 @@ export interface Step {
 }
 export interface StepContext {
   release?: ReleaseRecord; caller?: Address; now: bigint; bindWindow: bigint;
-  termsArgs?: readonly unknown[] | null; goal?: { jobId: string; bytes16: `0x${string}`; items: number } | null; feeApproved?: boolean;
+  termsArgs?: readonly unknown[] | null;
+  /** The reviewed fixed Goal body and the service's admitted record for that exact request and attempt. */
+  goal?: { reviewed: boolean; reviewErrors: string[]; jobId: string | null; bytes16: `0x${string}` | null; admitted: boolean; admissionErrors: string[] } | null; feeApproved?: boolean;
   settlementSupported?: boolean; settlementArgs?: readonly unknown[] | null; claimable?: bigint | null;
 }
 
@@ -46,7 +48,8 @@ export function ownerSteps(rt: Runtime, t: TreeState, c: StepContext): Step[] {
     mk(1, "freeze", "Freeze judging terms", "setJudgingTerms", c.termsArgs ?? undefined, [
       owner, { ok: !t.salesOpened, text: t.salesOpened ? "Sales already opened: terms are frozen" : "Sales not opened yet" },
       { ok: !!c.termsArgs, text: c.termsArgs ? "Validated owner proposal imported (owner.mjs setupProposals)" : "Import the operator's unsigned setJudgingTerms proposal" },
-      { ok: releaseProblems(c.release).length === 0, text: gates ? `${gates} release gates open (signer commitment, panel and hosting among them)` : "All release gates verified" },
+      // Its own postcondition (gate onchain-terms: the rulesHash this call writes) cannot be a precondition.
+      (() => { const n = termsProblems(c.release).length; return { ok: n === 0, text: n ? `${n} release preconditions open besides onchain-terms (signer commitment, panel and hosting among them)` : gates ? "Every release gate except onchain-terms, which this call sets, is verified" : "All release gates verified" }; })(),
     ], t.salesOpened, "Repeatable until openSales; the signer and panel numbers become permanent at openSales."),
     mk(2, "open", "Open sales after acceptance", "openSales", [], [
       owner, { ok: termsSet, text: termsSet ? `Terms set (signer ${t.oracleSigner})` : "Terms not set: no oracle signer" },
@@ -62,13 +65,14 @@ export function ownerSteps(rt: Runtime, t: TreeState, c: StepContext): Step[] {
     ], !!active || t.settled, "Fixes the snapshot hash. The Goal must be bound within the bind window."),
     mk(4, "fee", "Approve the Goal launch fee", undefined, undefined, [
       { ok: !!active && !bound, text: active ? (bound ? "Goal already bound" : `Attempt #${active.id} active`) : "No active attempt" },
-      { ok: !!c.goal && c.goal.items === 50, text: c.goal ? `Fixed Goal with ${c.goal.items} items reviewed` : "Review the ready fixed 50-item Goal body first" },
-      { ok: !!c.feeApproved, text: c.feeApproved ? "Fee shown and approved in the payer's wallet" : "Fee approval runs through the operator service (x402); not yet approved" },
+      { ok: !!c.goal?.reviewed, text: c.goal?.reviewed ? "Fixed 50-item Goal body reviewed against the template and the snapshot's projection" : `Review the ready fixed 50-item Goal body first${c.goal?.reviewErrors[0] ? `: ${c.goal.reviewErrors[0]}` : ""}` },
+      { ok: !!c.feeApproved, text: c.feeApproved ? "Fee approved and paid for this exact request (service record)" : "Fee approval runs through the operator service; no paid record for the reviewed request" },
     ], bound || t.settled, "Paid to IMD by the payer's wallet signature through the operator adapter. No contract call.", "offchain"),
-    mk(5, "bind", "Bind the admitted Goal", "bindGoal", c.goal ? [c.goal.bytes16] : undefined, [
+    mk(5, "bind", "Bind the admitted Goal", "bindGoal", c.goal?.admitted && c.goal.bytes16 ? [c.goal.bytes16] : undefined, [
       owner, { ok: !!active && !bound, text: active ? (bound ? "Already bound" : `Attempt #${active.id} awaiting a Goal`) : "No active attempt" },
       { ok: !!active && t.blockTime < active.startedAt + c.bindWindow, text: active ? `Bind window ends ${new Date(Number(active.startedAt + c.bindWindow) * 1000).toISOString()}` : "Window opens at startAttempt" },
-      { ok: !!c.goal, text: c.goal ? `Real Goal ID ${c.goal.jobId} returned by IMD` : "Import the admitted Goal returned by IMD" },
+      { ok: !!c.goal?.reviewed, text: c.goal?.reviewed ? "Goal body reviewed" : "Goal body not reviewed" },
+      { ok: !!c.goal?.admitted && !!c.feeApproved, text: c.goal?.admitted ? `Real Goal ID ${c.goal.jobId} admitted for the reviewed request, fee paid` : `Import the service's admitted record for the reviewed request${c.goal?.admissionErrors[0] ? `: ${c.goal.admissionErrors[0]}` : ""}` },
     ], bound || t.settled, "A wrong Goal holds the gifts until a signed failure voids the attempt."),
     mk(6, "settle", "Settle with the verified signed result", "settle", c.settlementArgs ?? undefined, [
       { ok: bound, text: bound ? "Goal bound" : "No bound Goal" },

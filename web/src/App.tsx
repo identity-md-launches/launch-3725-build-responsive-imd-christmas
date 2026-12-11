@@ -4,7 +4,7 @@ import { OperatorPanel } from "./operator/OperatorPanel";
 import { parseEther, type Address, type PublicClient, type WalletClient } from "viem";
 import { DEADLINE, INTENDED_JUDGES, KINDS, MODEL_CREDIT, MODEL_LOD_URLS, NOTICES_URL, REFRESH_MS, SLOT_FILE_URL, type Runtime } from "./config";
 import { checkReferrer, judgingPhase, makePublicClient, readAccount, readTree, sendTx, switchToChain, watchTx, winnerRows, type AccountState, type Eip1193, type Ornament, type Phase, type RefCheck, type TreeState, type TxPhase, type TxRequest, type WatchedTx } from "./chain";
-import { colorToHex, explainError, formatEth, formatUtc, hexToColor, sha256Hex, short, utf8Bytes, uuidToBytes16, validAddress, ZERO, ZERO32 } from "./lib";
+import { colorToHex, explainError, formatEth, formatUtc, hexToColor, sha256Hex, short, utf8Bytes, validAddress, ZERO, ZERO32 } from "./lib";
 import { TreeScene, type ViewName } from "./scene/TreeScene";
 import { fixtureOrnaments, loadSlots, parseSlot, type LoadedSlots } from "./scene/slots";
 import { canDispatch, closedReason, openGates, purchasesAllowed } from "./release";
@@ -447,7 +447,9 @@ export function App({ rt, onGuide }: { rt: Runtime; onGuide: () => void }) {
         <nav className="tabs" aria-label="Visitor sections">
           {visitorTabs.map(([id, label]) => <button key={id} className={tab === id ? "tab on" : "tab"} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</button>)}
         </nav>
-        {publicError && !tree && <p className="note err" role="alert">Mainnet data unavailable: {publicError} <button className="link" onClick={() => void refresh()}>Retry</button></p>}
+        {publicError && (!tree || tab !== "wishes") && <p className="note err" role="alert" data-testid="public-stale">{tree && !FIXTURE
+          ? <>Stale: the latest mainnet read failed ({publicError}). Everything below is an older snapshot from block {tree.blockNumber.toString()} ({formatUtc(tree.blockTime)}), not current.</>
+          : <>Mainnet data unavailable: {publicError}</>} <button className="link" onClick={() => void refresh(true)}>Refresh</button></p>}
 
         {choices && <section className="card" aria-label="Choose an ornament" data-testid="pick-choices">
           <div className="row-between"><h3>Which {picking ? "branch" : "ornament"}?</h3><button className="x" aria-label="Close the choices" onClick={() => setChoices(null)}>×</button></div>
@@ -475,7 +477,7 @@ export function App({ rt, onGuide }: { rt: Runtime; onGuide: () => void }) {
         {tab === "account" && <AccountPanel tree={tree} acct={acct} error={accountError} onRetry={retryAccount} ready={ready} isConnected={!FIXTURE && isConnected} busy={busy} run={run} address={address} />}
         {tab === "rules" && (FIXTURE ? <section><p className="note">Fixture view: the contract is not read here. Open the site without <span className="mono">?fixture</span> to see the live terms.</p></section> : <RulesPanel rt={rt} tree={tree} error={publicError} slots={slots} />)}
         {tab === "judging" && <JudgingPanel rt={rt} tree={tree} error={publicError} ready={ready} busy={busy} run={run} isOwner={isOwner} wallet={wallet} />}
-        {tab === "setup" && tree && isOwner && <OwnerPanel rt={rt} tree={tree} ready={ready} busy={busy} run={run} />}
+        {tab === "setup" && tree && isOwner && <OwnerPanel rt={rt} tree={tree} ready={ready} busy={busy} run={run} toOperator={() => { setTab("operator"); headingRef.current?.focus(); }} />}
         {tab === "export" && <ExportPanel rt={rt} tree={tree} />}
         {tab === "operator" && (FIXTURE ? <section><p className="note">Fixture view: operator review reads the live contract. Open the site without <span className="mono">?fixture</span>.</p></section> : <OperatorPanel rt={rt} client={client} tree={tree} error={publicError} address={isConnected ? address : undefined} scope={accountScope} claimable={acct?.claimable ?? null} ready={ready} busy={busy} run={run} />)}
 
@@ -485,7 +487,7 @@ export function App({ rt, onGuide }: { rt: Runtime; onGuide: () => void }) {
             <a className="tab" href="#guide" onClick={(e) => { e.preventDefault(); onGuide(); }}>Guide</a></div>
         </nav>
         <footer className="foot">
-          {tree && !FIXTURE && <p>Confirmed state at block <a href={`${rt.explorer}/block/${tree.blockNumber}`} target="_blank" rel="noreferrer">{tree.blockNumber.toString()}</a> on {rt.chain.name}. Contract <a className="mono" href={`${rt.explorer}/address/${rt.address}`} target="_blank" rel="noreferrer">{short(rt.address)}</a>.</p>}
+          {tree && !FIXTURE && <p>{publicError ? "Older snapshot (latest read failed) at block" : "Confirmed state at block"} <a href={`${rt.explorer}/block/${tree.blockNumber}`} target="_blank" rel="noreferrer">{tree.blockNumber.toString()}</a> on {rt.chain.name}. Contract <a className="mono" href={`${rt.explorer}/address/${rt.address}`} target="_blank" rel="noreferrer">{short(rt.address)}</a>.</p>}
           <p>Tree: <a href={MODEL_CREDIT.url} target="_blank" rel="noreferrer">{MODEL_CREDIT.title} by {MODEL_CREDIT.author}</a>, <a href={MODEL_CREDIT.licenseUrl} target="_blank" rel="noreferrer">{MODEL_CREDIT.license}</a>. Modified: compressed, textures re-encoded to WebP, simplified for distance, recoloured, ornaments added. Courtyard and frogs are original. <a href={NOTICES_URL}>Asset and software notices</a>. Real ETH on Ethereum mainnet. No refunds; no guaranteed returns.</p>
         </footer>
       </section>
@@ -1069,11 +1071,9 @@ function Readiness({ rt }: { rt: Runtime }) {
   </>;
 }
 
-function OwnerPanel({ rt, tree, ready, busy, run }: { rt: Runtime; tree: TreeState; ready: boolean; busy: boolean; run: (r: TxRequest) => Promise<void> }) {
-  const [goal, setGoal] = useState("");
+function OwnerPanel({ rt, tree, ready, busy, run, toOperator }: { rt: Runtime; tree: TreeState; ready: boolean; busy: boolean; run: (r: TxRequest) => Promise<void>; toOperator: () => void }) {
   const off = !ready || busy;
   const phase = judgingPhase(tree);
-  const goalId = uuidToBytes16(goal);
   return (
     <section aria-labelledby="owner-h">
       <h2 className="sr-only" id="owner-h">Owner controls</h2>
@@ -1082,10 +1082,8 @@ function OwnerPanel({ rt, tree, ready, busy, run }: { rt: Runtime; tree: TreeSta
       <p className="hint">Available after 2027-01-01 00:00 UTC with at least one paid wish and no active attempt.</p>
       <button className="btn btn-primary wide" disabled={off || phase !== "awaiting-start"} onClick={() => run({ label: "Start judging attempt", functionName: "startAttempt" })} data-testid="start-attempt">Start attempt</button>
       <h3>2. Bind the Goal</h3>
-      <label>Goal UUID from the judging service<input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck={false} autoCapitalize="off" aria-invalid={goal !== "" && !goalId} /></label>
-      {goal !== "" && !goalId && <p className="note err" role="alert">Enter a non-nil UUID in 8-4-4-4-12 form.</p>}
-      <button className="btn wide" disabled={off || phase !== "awaiting-bind" || !goalId} onClick={() => run({ label: "Bind judging Goal", functionName: "bindGoal", args: [goalId] })} data-testid="bind-goal">Bind Goal</button>
-      <p className="hint">Bind only a Goal you created and paid for. A wrong Goal can hold the gift pool until the service signs a failure.</p>
+      <p className="hint">Binding takes no typed ID. It needs the reviewed fixed 50-item Goal body, the service's admitted record for that exact request with the fee paid, then a re-read and simulation. A wrong Goal can hold the gift pool until the service signs a failure.</p>
+      <button className="btn wide" onClick={toOperator} data-testid="bind-goal">Review the Goal and bind under Operator</button>
       <h3>Not offered here</h3>
       <p className="note warn">Setting judging terms and opening sales are not offered: {openGates(rt.manifest.release).length} readiness checks are open. Unsigned proposals for review are in the repository under docs/owner. The full ordered list, with ABI signatures, preconditions and simulation, is under Operator.</p>
     </section>

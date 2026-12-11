@@ -120,4 +120,25 @@ describe("judging service panel", () => {
     expect(host.querySelector("[data-testid=settlement-pending]")!.textContent).toMatch(/Judging has not finished/);
     expect((host.querySelector("[data-testid=review-settlement]") as HTMLButtonElement).disabled).toBe(true);
   });
+  it("an account switch while the order is re-read invalidates the fee review: no signature or submission from the old wallet", async () => {
+    const signed: string[] = [];
+    const mk = (addr: string) => ({ account: { address: addr }, chain: { id: 1 }, request: async ({ params }: { params: string[] }) => { signed.push(params[0]); return "0xsig"; } }) as unknown as WalletClient;
+    const A = mk("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), B = mk("0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    await render("https://judging.test.invalid", A);
+    await click("request-judging");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/judging-requests/r1") && !init?.method) { await gate; current = view({ status: "approved", paymentTypedData: { primaryType: "PAY" } }); }
+      return inner(url, init);
+    });
+    await act(async () => { (host.querySelector("[data-testid=approve-fee]") as HTMLButtonElement).click(); await new Promise((r) => setTimeout(r, 10)); });
+    await render("https://judging.test.invalid", B);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 40)); });
+    expect(signed).toEqual([]);
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/v1/judging-requests"]);
+    expect(host.querySelector("[data-testid=fee-invalidated]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=approve-fee]")).toBeNull();
+  });
 });

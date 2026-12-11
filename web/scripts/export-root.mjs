@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const from = fileURLToPath(new URL("../dist/", import.meta.url));
 const to = fileURLToPath(new URL("../../dist/", import.meta.url));
-if (!existsSync(`${from}imd-deployment.json`)) throw new Error("web/dist is incomplete: run vite build and emit-manifest first");
+if (!existsSync(`${from}imd-deployment.json`) || !existsSync(`${from}release-inventory.json`)) throw new Error("web/dist is incomplete: run vite build, emit-manifest and release-inventory first");
 rmSync(to, { recursive: true, force: true });
 cpSync(from, to, { recursive: true });
 console.log("Copied web/dist to the repository-root dist/");

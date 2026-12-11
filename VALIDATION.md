@@ -111,3 +111,27 @@ Build identity of this release: script `index-UvDPkGPu.js`, `dist/imd-deployment
 - The service has no host. Its browser panel was tested with canned answers, not in a deployed setup.
 - The site shows order status and fees but not the settlement transaction. That comes from `GET /v1/settlement`, to be sent from a wallet.
 - The judging terms differ from the earlier published draft (lowercase placeholder, shorter Goal body). Nothing had been set onchain.
+
+## Revision, 11 December 2026: reviewer findings
+
+All eleven reopened findings reproduced in code. Each is fixed; `.imd-responses.json` has the details. Nothing was sent to mainnet, and no IMD order, fee or rehearsal was bought.
+
+**Release inventory.** `web/scripts/release-inventory.mjs` runs in `npm run build`. It fails the build if any manifest asset or any of the 50 rehearsal reports is missing or changed. It then writes `dist/release-inventory.json` with the path, size and SHA-256 of 78 exported files. `sourceRevision` is the git tree ID of `web/` (`769566df7252e9ed363a88f7d0efaa7c5c22b2bf`), computed the way git computes tree IDs: the algorithm reproduced `git rev-parse HEAD:contracts` and `HEAD:judging` exactly. After commit, `git rev-parse <commit>:web` must equal it. The inventory digest is `3e37ba3f61dad64c901aaba60880647a8b04a713671451ea514c7f43c067b7be`. The site accepts the inventory only if that digest recomputes over the file list.
+
+**Rehearsal reports.** The 50 raw `result.md` files of job 5754615d were fetched from `https://api.imd.fun/artifacts/<hash>`, each SHA-256 checked (50/50), and stored unchanged in `web/public/evidence/rehearsal-5754615d/reports/`. They were previously under `artifacts/`, which `.git/info/exclude` ignores, so they were never committed. judge-28 (`fbe8372d…`) is the fenced-JSON file, and it shows as malformed.
+
+### Commands and results (this revision)
+
+| Command (from `web/`) | Result |
+| --- | --- |
+| `npm ci` | 122 packages |
+| `npx tsc -b` | clean |
+| `npx vitest run` | 9 files passed, 2 fork files skipped; 75 passed, 7 skipped. New: `tests/revision.test.ts` (13 tests) and an account-switch test in `tests/service.test.tsx` |
+| `IMD_FORK=1 IMD_MAINNET_RPC=<mainnet RPC> npx vitest run tests/fork --testTimeout=400000` | 6 passed, 1 timed out (an `anvil_mine` of 80 blocks hit viem's 10 s default). After raising the test client timeout, the N=0 test was re-run alone with `-t "N=0"`: passed. All 7 fork tests have passed. |
+| `npm run build` | built; 77 manifest assets; release inventory 78 files; copied to `../dist` |
+
+Fork evidence (SIMULATED, local anvil fork of mainnet at block 26607113, chain 1, contract 0xfe32…4055): 5 purchases; gift pool 0.02135 ETH; total claimable 0.00965 ETH; balance 0.031 ETH = pool + claimable. The snapshot found the cutoff pair 26607129 → 26607130. The browser's recomputed `wishesHash` `0xdcbf7bc1…` and `snapshotHash` `0x28d91083…` (which includes totalGiftContributed) equal the deployed contract's values, and the imported file re-verified against the fork. Settlement was refused for a wrong signature, a wrong question binding, wrong winners and another oracle request ID. The correctly bound simulated result settled once, and claims paid. The signer is a public anvil test key, and the oracle request, Goal admission and fee record are simulated.
+
+### Browser checks: not run in this revision
+
+Playwright's Chromium could not start on this machine (`libnspr4.so: cannot open shared object file`), and system libraries cannot be installed here. Neither the design probe (`taste.mjs`) nor the scripted 320/390/1440 checks ran. So these were not observed in a browser this round: the operator sheet's width at 320px after the `.pre li` wrap fix, the refused-file rows after a malformed import, the stale notice in the mobile sheet, and the continuation export. They are covered by unit and component tests and by the source change. Each still needs a rendered check.

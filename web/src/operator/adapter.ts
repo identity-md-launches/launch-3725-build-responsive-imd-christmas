@@ -1,7 +1,7 @@
 // Browser adapter for the operator's judging service (service/src/server.mjs routes) and for IMD's public
 // API. The service URL is set by the operator in this browser only, validated, and never needed to view the
 // bundled public evidence. No secrets live here: payments and signatures happen in the payer's wallet.
-import { validateKind } from "./validate";
+import { sha256Text, validateKind } from "./validate";
 
 export const IMD_API = "https://api.imd.fun";
 export const SITE_URL = "https://christmastree.imd.site/";
@@ -57,7 +57,7 @@ export async function readProjectHead(): Promise<{ head: string | null; running:
   return { head, running: r.value?.project?.running ?? null, error: null, raw: r.raw };
 }
 
-export interface Inventory { schema: "imd-tree-release-inventory-v1"; sourceRevision: string; generatedAt: string; files: { path: string; sha256: string; bytes: number }[]; inventorySha256: string }
+export interface Inventory { schema: "imd-tree-release-inventory-v1"; sourceRevision: string; sourceRevisionKind?: string; sourceTrees?: Record<string, string>; generatedAt: string; files: { path: string; sha256: string; bytes: number }[]; inventorySha256: string }
 
 /** The job.continue request that updates the same site name. Never carries repoUrl or baseCommit. */
 export function continuationRequest(head: string, inv: Inventory) {
@@ -65,7 +65,7 @@ export function continuationRequest(head: string, inv: Inventory) {
   if (!/^[0-9a-f]{40}$/.test(inv.sourceRevision)) throw new Error("The inventory names no tested source revision");
   const objective = [
     `Publish the tested IMD CHRISTMAS TREE release at ${SITE_URL} (site ${SITE_ID}, original project ${ORIGINAL_PROJECT}).`,
-    `Tested source revision: ${inv.sourceRevision}. Serve its committed dist/ unchanged; release inventory sha256 ${inv.inventorySha256} over ${inv.files.length} files (dist/release-inventory.json).`,
+    `Tested source revision: git tree ${inv.sourceRevision} of web/ (git rev-parse <commit>:web must equal it). Serve its committed dist/ unchanged; release inventory sha256 ${inv.inventorySha256} over ${inv.files.length} files (dist/release-inventory.json).`,
     "Keep Ethereum mainnet contract 0xfe324945bf6dd21f293cfadeabf2515a76874055: no new deployment, token, pool or changed economics. Sales stay closed until every release gate passes and the owner opens them.",
     "Done only when the site record for this name serves asset hashes equal to the inventory.",
   ].join("\n");
@@ -77,8 +77,16 @@ export function continuationRequest(head: string, inv: Inventory) {
 /** IMD's free check (POST /requests/check): no token, no price held. Run only when the operator asks. */
 export const runFreeCheck = (body: ReturnType<typeof continuationRequest>) => getJson(`${IMD_API}/requests/check`, "continuation-check", { method: "POST", body: JSON.stringify(body) });
 
+/** The bundled release inventory, accepted only when its digest recomputes over its own file list. */
 export async function loadInventory(): Promise<Inventory | null> {
-  try { const r = await fetch("./release-inventory.json", { cache: "no-cache" }); if (!r.ok) return null; const v = await r.json(); return v?.schema === "imd-tree-release-inventory-v1" ? v : null; } catch { return null; }
+  try {
+    const r = await fetch("./release-inventory.json", { cache: "no-cache" });
+    if (!r.ok) return null;
+    const v = await r.json() as Inventory;
+    if (v?.schema !== "imd-tree-release-inventory-v1" || !Array.isArray(v.files) || !/^[0-9a-f]{40}$/.test(v.sourceRevision)) return null;
+    const canonical = JSON.stringify(v.files.map((f) => ({ bytes: f.bytes, path: f.path, sha256: f.sha256 })));
+    return (await sha256Text(canonical)) === v.inventorySha256 ? v : null;
+  } catch { return null; }
 }
 
 export function download(name: string, text: string) {

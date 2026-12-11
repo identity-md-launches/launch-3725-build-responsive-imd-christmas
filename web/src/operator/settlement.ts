@@ -10,10 +10,16 @@ export interface Attestation {
   requestId: Hex; chainId: bigint; questionHash: Hex; answerType: number; answer: Hex; figure: bigint; fromBlock: bigint; toBlock: bigint;
   blockHash: Hex; panelJobId: Hex; panelSize: number; quorum: number; agreed: number; issuedAt: bigint; expiresAt: bigint;
 }
+/**
+ * The offchain associations service/src/attestation.mjs checks: the admitted oracle request (requestId and
+ * panel job as uuidWord), the window {fromBlock: deploy block, toBlock: last pre-cutoff block} and the hash
+ * of that block, from the verified finalized snapshot.
+ */
+export interface OracleBinding { requestId: Hex; panelJobId: Hex; fromBlock: bigint; toBlock: bigint; blockHash: Hex }
 export interface SettlementReview { checks: Check[]; supported: boolean; attestation: Attestation | null; signature: Hex | null; winners: number[]; block: bigint | null }
 
 export async function verifySettlement(
-  client: PublicClient, rt: Runtime, tx: { to: string; data: Hex }, opts: { expectedWinners?: number[] | null; caller?: Address; now?: bigint } = {},
+  client: PublicClient, rt: Runtime, tx: { to: string; data: Hex }, opts: { expectedWinners?: number[] | null; binding?: OracleBinding | null; caller?: Address; now?: bigint } = {},
 ): Promise<SettlementReview> {
   const checks: Check[] = [];
   const add = (id: string, label: string, ok: boolean, detail = "") => checks.push({ id, label, ok, detail });
@@ -57,6 +63,11 @@ export async function verifySettlement(
     if (opts.expectedWinners) add("recomputed", "Winners equal the ranking recomputed from 50 valid reports", opts.expectedWinners.join(",") === winners.join(","), `expected [${opts.expectedWinners.join(", ")}]`);
     else add("recomputed", "Winners equal the ranking recomputed from 50 valid reports", false, "no complete, validated report set imported");
     add("request", "Request ID is new and the round is not settled", a.requestId !== `0x${"0".repeat(64)}` && !used && !settled, settled ? "already settled" : used ? "request ID already used (duplicate settlement)" : a.requestId);
+    const bnd = opts.binding ?? null;
+    add("request-binding", "Request ID and panel job are the admitted oracle request's", !!bnd && a.requestId.toLowerCase() === bnd.requestId.toLowerCase() && a.panelJobId.toLowerCase() === bnd.panelJobId.toLowerCase(),
+      bnd ? `signed ${a.requestId} / ${a.panelJobId}; expected ${bnd.requestId} / ${bnd.panelJobId}` : "no admitted oracle request record imported");
+    add("window-binding", "Window and block hash are the finalized snapshot's cutoff evidence", !!bnd && a.fromBlock === bnd.fromBlock && a.toBlock === bnd.toBlock && a.blockHash.toLowerCase() === bnd.blockHash.toLowerCase(),
+      bnd ? `signed ${a.fromBlock}–${a.toBlock} ${a.blockHash}; expected ${bnd.fromBlock}–${bnd.toBlock} ${bnd.blockHash}` : "no verified finalized snapshot");
     add("window", "Evidence window is ordered and already mined", a.fromBlock <= a.toBlock && a.toBlock < block, `blocks ${a.fromBlock}–${a.toBlock}, head ${block}`);
     add("expiry", "Issued after the bind, not in the future, and not expired", !!attempt && a.issuedAt >= attempt[2] && a.issuedAt <= now && now <= a.expiresAt, `issued ${a.issuedAt}, expires ${a.expiresAt}, now ${now}`);
     try {
