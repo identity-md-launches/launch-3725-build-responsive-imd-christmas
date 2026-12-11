@@ -74,6 +74,30 @@ export function continuationRequest(head: string, inv: Inventory) {
   return { action: "job.continue", input };
 }
 
+export interface QuoteReview { ok: boolean; errors: string[]; fee: { orderId: string; amount: string; display: string; network: string; asset: string; payTo: string; expiresAt: number; expiresIso: string; quoteHash: string } | null }
+
+/**
+ * Review an imported job.continue quote ({created, order} from POST /requests/quote) for the exported request:
+ * schema, action, order/quote ID, inputHash = SHA-256 of the canonical request input (the convention of the
+ * pinned service's IMD test double; a different hash keeps the step blocked), and an unexpired quote.
+ */
+export function reviewQuote(v: unknown, expectedInputHash: string | null, now: number): QuoteReview {
+  if (v == null) return { ok: false, errors: ["Import the IMD quote for the exported job.continue request (POST /requests/quote, run by the operator or the original payer)."], fee: null };
+  const errors = validateKind("continuation-quote", v);
+  if (errors.length) return { ok: false, errors, fee: null };
+  const o = (v as { order: { id: string; status: string; quote: { id: string; action: string; inputHash: string; expiresAt: number; quoteHash: string; payment: { network: string; asset: string; amount: string; payTo: string; decimals: number } } } }).order;
+  const q = o.quote, p = q.payment;
+  const units = BigInt(p.amount), one = 10n ** BigInt(p.decimals);
+  const frac = (units % one).toString().padStart(p.decimals, "0").replace(/0+$/, "");
+  const fee = { orderId: o.id, amount: p.amount, display: `${units / one}${frac ? `.${frac}` : ""} (${p.amount} base units, ${p.decimals} decimals)`, network: p.network, asset: p.asset, payTo: p.payTo, expiresAt: q.expiresAt, expiresIso: new Date(q.expiresAt * 1000).toISOString(), quoteHash: q.quoteHash };
+  if (q.id !== o.id) errors.push(`Quote ${q.id} is not for order ${o.id}.`);
+  if (o.status !== "quoted") errors.push(`Order is ${o.status}, not quoted.`);
+  if (!expectedInputHash) errors.push("Build the continuation request first (read project.head): there is nothing to match the quote to.");
+  else if (q.inputHash.replace(/^0x/, "") !== expectedInputHash) errors.push(`Quote inputHash ${q.inputHash} is not the exported request's ${expectedInputHash}.`);
+  if (q.expiresAt <= now) errors.push(`Quote expired at ${fee.expiresIso}.`);
+  return { ok: errors.length === 0, errors, fee };
+}
+
 /** IMD's free check (POST /requests/check): no token, no price held. Run only when the operator asks. */
 export const runFreeCheck = (body: ReturnType<typeof continuationRequest>) => getJson(`${IMD_API}/requests/check`, "continuation-check", { method: "POST", body: JSON.stringify(body) });
 

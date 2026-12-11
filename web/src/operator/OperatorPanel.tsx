@@ -9,14 +9,15 @@ import { formatEth, short, uuidToBytes16 } from "../lib";
 import { openGates } from "../release";
 import { ownerSteps, prepareReview, type Review, type Step } from "./actions";
 import {
-  continuationRequest, download, fetchService, loadInventory, loadServiceUrl, readProjectHead, REHEARSAL_DIR, REHEARSAL_JOB, runFreeCheck,
+  continuationRequest, download, reviewQuote, fetchService, loadInventory, loadServiceUrl, readProjectHead, REHEARSAL_DIR, REHEARSAL_JOB, runFreeCheck,
   saveServiceUrl, validateServiceUrl, type Fetched, type Inventory,
 } from "./adapter";
 import { attemptContext, reviewAdmission, reviewGoalBody, TASK_KEYS, TEMPLATE_HASH, uuidWord, type AttemptContext } from "./goal";
 import { checkPanel, judgeFiles, parseProductionReport, parseRehearsalReport, type PanelCheck, type PanelFile, type ResultFile, type Submission } from "./reports";
 import { verifySettlement, type OracleBinding, type SettlementReview } from "./settlement";
-import { buildSnapshot, projectionHash, verifySnapshotFile, type SnapshotExport } from "./snapshot";
-import { detectKind, KINDS, sha256Text } from "./validate";
+import { buildSnapshot, MAX_SNAPSHOT_FILE_BYTES, projectionHash, recheckCutoff, type SnapshotExport } from "./snapshot";
+import { classifyImport } from "./imports";
+import { canonicalJson, KINDS, sha256Text } from "./validate";
 
 interface Imported { name: string; kind: string | null; value: unknown; raw: string; errors: string[]; sha256: string }
 export interface OperatorProps {
@@ -34,9 +35,9 @@ async function loadEvidence(base: string | null, result: { files: ResultFile[] }
     try {
       const res = await fetch(base ? `${base}/reports/${f.hash}` : f.url);
       const bytes = new Uint8Array(await res.arrayBuffer());
-      if (res.ok && (await sha256Text(bytes)) === f.hash) text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (res.ok && bytes.length === f.bytes && (await sha256Text(bytes)) === f.hash) text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch { text = null; }
-    files.set(task, { text, url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null });
+    files.set(task, { text, url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null, bytes: f.bytes, duplicate: !!f.duplicate });
   }));
   return checkPanel(submissions.submissions, files, ids, base ? parseRehearsalReport : (t, k, i) => parseProductionReport(t, k, i, ctx));
 }
@@ -100,13 +101,15 @@ export function OperatorPanel(p: OperatorProps) {
   const expectedProjection = snapMatches ? projectionHash(snapFile!, ctx.ctx!) : null;
   const goalBodyRaw = imports.filter((i) => i.kind === "goal-body").map((i) => i.value).at(-1);
   const goalReview = goalBodyRaw === undefined ? null : reviewGoalBody(goalBodyRaw, expectedProjection);
-  const admission = reviewAdmission(lastRecord("goal") ?? null, goalReview, active);
+  const admission = reviewAdmission(lastRecord("goal") ?? null, goalReview, active, { address: rt.address, abi: rt.abi, chainId: rt.chain.id });
   const goal = goalReview || lastRecord("goal") ? {
     reviewed: !!goalReview?.ok, reviewErrors: goalReview?.errors ?? ["No Goal body imported."], jobId: admission.jobId,
     bytes16: admission.ok && admission.jobId ? uuidToBytes16(admission.jobId) : null, admitted: admission.ok, admissionErrors: admission.errors,
   } : null;
 
+  const cutoffSnapshot = snapFile ? { ok: snapFile.entries.length > 0, text: `Verified finalized snapshot: ${snapFile.entries.length} paid wishes at block ${snapFile.cutoffBlocks.lastBefore.number}, finalized through ${snapFile.finalized.number} (rechecked when you review)` } : null;
   const steps = tree ? ownerSteps(rt, tree, {
+    cutoffSnapshot,
     release: rt.manifest.release, caller: address, now: tree.blockTime, bindWindow: 3600n, termsArgs, goal, feeApproved: admission.ok && admission.feeApproved,
     settlementSupported: !!settle?.supported, settlementArgs: settle?.supported && settle.attestation ? [settle.attestation, settle.signature] : null, claimable: p.claimable,
   }) : [];
@@ -118,15 +121,9 @@ export function OperatorPanel(p: OperatorProps) {
     for (const f of Array.from(list).slice(0, 20)) {
       let raw = "";
       try {
-        raw = f.size > 8_000_000 ? "" : await f.text();
-        const d = raw ? detectKind(raw) : { kind: null, value: null, errors: ["File larger than 8 MB"] };
-        if (!d.kind && (d.value as { schema?: unknown } | null)?.schema === "imd-tree-snapshot-export-v2") d.errors = await verifySnapshotFile(d.value, null);
-        if (d.kind === "snapshot-export") {
-          const errs = await verifySnapshotFile(d.value, { client, rt });
-          out.push({ name: f.name, kind: "snapshot-export", value: d.value, raw, errors: errs, sha256: await sha256Text(raw) });
-          continue;
-        }
-        out.push({ name: f.name, kind: d.kind, value: d.value, raw, errors: d.kind ? [] : d.errors, sha256: await sha256Text(raw) });
+        raw = f.size > MAX_SNAPSHOT_FILE_BYTES ? "" : await f.text();
+        const d = await classifyImport(raw, f.size, { client, rt });
+        out.push({ name: f.name, kind: d.kind, value: d.value, raw, errors: d.kind ? d.errors : d.errors.length ? d.errors : ["unrecognised file"], sha256: raw ? await sha256Text(raw) : "" });
       } catch (e) {
         out.push({ name: f.name, kind: null, value: null, raw, errors: [`refused: ${(e as Error).message.split("\n")[0]}`], sha256: raw ? await sha256Text(raw).catch(() => "") : "" });
       }
@@ -167,12 +164,26 @@ export function OperatorPanel(p: OperatorProps) {
     const binding: OracleBinding | null = o?.status === "admitted" && o.oracleRequestId && uuid.test(o.oracleRequestId) && o.jobId && uuid.test(o.jobId) && snapFile && snapMatches
       ? { requestId: uuidWord(o.oracleRequestId), panelJobId: uuidWord(o.jobId), fromBlock: BigInt(rt.manifest.deployBlock), toBlock: BigInt(snapFile.cutoffBlocks.lastBefore.number), blockHash: snapFile.cutoffBlocks.lastBefore.hash }
       : null;
-    setSettle(await verifySettlement(client, rt, s.transaction, { expectedWinners: panel.label === "Imported Goal" && panel.check?.complete ? panel.check.winners : null, binding, caller: address }));
+    const r = await verifySettlement(client, rt, s.transaction, { expectedWinners: panel.label === "Imported Goal" && panel.check?.complete ? panel.check.winners : null, binding, caller: address });
+    // The service's listed Rank records must name exactly the winners the signed calldata carries.
+    const listed = (s as { winners?: { id: number }[] }).winners;
+    if (Array.isArray(listed) && r.attestation) {
+      const same = listed.length === r.winners.length && listed.every((w, i) => w.id === r.winners[i]);
+      r.checks.push({ id: "listed-winners", label: "The service's listed winners match the signed calldata", ok: same, detail: `listed [${listed.map((w) => w.id).join(", ")}], signed [${r.winners.join(", ")}]` });
+      if (!same) r.supported = false;
+    }
+    setSettle(r);
   }
 
   async function doReview(s: Step) {
     setReviewNote("");
     if (!address) { setReviewNote("Connect the wallet that will send this."); return; }
+    if (s.key === "start") {
+      // startAttempt consumes the bind window: recheck the cutoff pair against the current finalized view first.
+      if (!snapFile) { setReview(null); setReviewNote("Waiting for a verified finalized post-cutoff snapshot."); return; }
+      const problem = await recheckCutoff(client, snapFile);
+      if (problem) { setReview(null); setReviewNote(problem); return; }
+    }
     try { setReview(await prepareReview(client, rt, address, scope, s)); } catch (e) { setReview(null); setReviewNote((e as Error).message); }
   }
 
@@ -184,7 +195,10 @@ export function OperatorPanel(p: OperatorProps) {
     setSvcData(Object.fromEntries(entries));
   }
 
-  const contRequest = (() => { try { return head?.head && inv ? continuationRequest(head.head, inv) : null; } catch { return null; } })();
+  const contRequest = useMemo(() => { try { return head?.head && inv ? continuationRequest(head.head, inv) : null; } catch { return null; } }, [head, inv]);
+  const [contInputHash, setContInputHash] = useState<string | null>(null);
+  useEffect(() => { setContInputHash(null); if (contRequest) void sha256Text(canonicalJson(contRequest.input)).then(setContInputHash); }, [contRequest]);
+  const quote = reviewQuote(byKind("continuation-quote") ?? null, contInputHash, Math.floor(Date.now() / 1000));
   const c = panel.check;
 
   return (
@@ -297,7 +311,20 @@ export function OperatorPanel(p: OperatorProps) {
         </>}
         {check && <p className={`note ${check.ok && !(check.value as { blockers?: unknown[] })?.blockers?.length ? "ok" : "warn"}`} role="status">Free check: {check.ok ? `${(check.value as { blockers: unknown[] }).blockers.length} blockers` : check.errors[0]}. Import an operator-run check or quote if the browser is refused.</p>}
         {byKind("continuation-check") && <p className="note">Imported free check: {((byKind("continuation-check") as { blockers: unknown[] }).blockers).length} blockers.</p>}
-        {byKind("continuation-quote") && <p className="note warn">Quote imported. Fee approval happens only in the original payer's wallet; this site does not pay.</p>}
+        <div className="card" role="region" aria-label="Continuation fee review" data-testid="quote-review">
+          <h3>Fee approval {quote.ok ? "ready for the original payer" : "blocked"}</h3>
+          {quote.fee && <dl className="facts">
+            <dt>Order</dt><dd className="mono wrap">{quote.fee.orderId}</dd>
+            <dt>Amount</dt><dd className="num">{quote.fee.display}</dd>
+            <dt>Network</dt><dd className="mono">{quote.fee.network}</dd>
+            <dt>Token</dt><dd className="mono wrap">{quote.fee.asset}</dd>
+            <dt>Recipient</dt><dd className="mono wrap">{quote.fee.payTo}</dd>
+            <dt>Expires</dt><dd>{quote.fee.expiresIso}</dd>
+            <dt>Quote hash</dt><dd className="mono wrap">{quote.fee.quoteHash}</dd>
+          </dl>}
+          {quote.ok ? <p className="note ok">Quote matches the exported request. Hand this quote and the exported request to the original payer: approval and payment happen only in their wallet. This site does not pay.</p>
+            : <ul className="pre">{quote.errors.slice(0, 5).map((e) => <li key={e} className="warn">✗ {e}</li>)}</ul>}
+        </div>
       </details>
     </section>
   );

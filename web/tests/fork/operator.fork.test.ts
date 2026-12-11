@@ -131,7 +131,7 @@ describe.skipIf(!RUN)("operator controls on a mainnet fork (SIMULATED)", () => {
     log.snapshot = { cutoffBlocks: snap.snapshot.cutoffBlocks, onchain: snap.snapshot.onchain, digest: snap.snapshot.digest, entries: snap.snapshot.entries.length };
 
     let t = await readTree(client, rt);
-    const start = ownerSteps(rt, t, { release: rt.manifest.release, caller: OWNER, now: t.blockTime, bindWindow: 3600n })[2];
+    const start = ownerSteps(rt, t, { release: rt.manifest.release, caller: OWNER, now: t.blockTime, bindWindow: 3600n, cutoffSnapshot: { ok: true, text: "verified above" } })[2];
     expect(start.state).toBe("ready");
     await send(ownerWallet, "Start attempt", "startAttempt");
     await mine();

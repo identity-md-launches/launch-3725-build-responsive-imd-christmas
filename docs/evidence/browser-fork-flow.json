@@ -1,0 +1,30 @@
+{
+  "simulated": true,
+  "contract": "0xfe324945bf6dd21f293cfadeabf2515a76874055",
+  "chainId": 1,
+  "checks": [
+    {
+      "name": "openSales via review and wallet",
+      "ok": true,
+      "detail": "Open sales after acceptance × Sales opened. Confirmed in block 26607324. Confirmations: …. View transaction"
+    }
+  ],
+  "forkBlock": {
+    "number": "26607316",
+    "hash": "0xe933c5d81e2e22ff8e3c043d6cb2908fbab2d45d0a37e80cbb590c86c399182d"
+  },
+  "terms": {
+    "tx": "0xf1ff7bd429f77569ede9623693ff2dcae70adaab35f9fe05aa9570a88f009a04",
+    "status": "success",
+    "block": "26607317",
+    "signer": "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
+    "note": "SIMULATED: runner set terms on the fork only"
+  },
+  "pageErrors": [],
+  "revision": {
+    "gitHead": "c9a79f162a95a9898273dc8ef4b1927fece1bc36",
+    "testedWebTree": "85823b82cd7bfd3d7723c3886b30c38aa682139e",
+    "inventorySha256": "31de12291c3b3b84e1d7f75699c0418b7b6ed093123ae883440e7e27e3a9ace1"
+  },
+  "command": "IMD_FORK=1 IMD_MAINNET_RPC=<mainnet rpc> npx vitest run tests/fork/browser.fork.test.ts (after npm run build)"
+}

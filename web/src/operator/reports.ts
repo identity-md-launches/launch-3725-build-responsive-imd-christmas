@@ -6,13 +6,14 @@ import { decodePackedScores, rankTotals, validateKind } from "./validate";
 
 export const PANEL = 50;
 export type ReportStatus = "valid" | "malformed" | "invalid" | "missing" | "duplicate-agent" | "unaccepted";
-export interface Submission { hash: string; nodeKey: string; attempt: number; outcome: string; accepted: boolean; seat?: { agentId?: string } | null; createdAt?: string }
-export interface ResultFile { path: string; hash: string; bytes: number; url: string; submissionHash?: string | null }
+export interface Artifact { name?: string; path?: string; hash: string; bytes: number }
+export interface Submission { hash: string; nodeKey: string; attempt: number; outcome: string; accepted: boolean; seat?: { agentId?: string } | null; createdAt?: string; artifacts?: Artifact[] | null }
+export interface ResultFile { path: string; hash: string; bytes: number; url: string; submissionHash?: string | null; name?: string }
 export interface ReportRow {
   item: number; taskKey: string; agentId: string | null; submissionHash: string | null; attempts: string;
   status: ReportStatus; problem: string | null; url: string | null; fileHash: string | null; totals: Map<number, number> | null;
 }
-export interface PanelFile { text: string | null; url: string; hash: string; submissionHash: string | null }
+export interface PanelFile { text: string | null; url: string; hash: string; submissionHash: string | null; bytes?: number; duplicate?: boolean }
 export interface PanelCheck { rows: ReportRow[]; valid: number; distinctAgents: number; complete: boolean; blocking: ReportRow[]; winners: number[] | null; ranking: { id: number; total: number }[] | null }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -86,8 +87,14 @@ export function checkPanel(
     if (seenAgents.has(agentId)) { row.status = "duplicate-agent"; row.problem = `Agent ${agentId} also judged item ${seenAgents.get(agentId)}.`; rows.push(row); continue; }
     seenAgents.set(agentId, item);
     if (!f || f.text == null) { row.status = "missing"; row.problem = "Report file missing from the evidence."; rows.push(row); continue; }
-    // The report counts only as the artifact of this accepted submission: the result file must name its hash.
+    // The report counts only as the result artifact of this accepted submission (matchSubmission() of
+    // service/src/evidence.mjs): exactly one result path, naming this submission, with the hash and byte
+    // length of the submission's own single "result" artifact. Two records naming different bytes block it.
+    if (f.duplicate) { row.status = "invalid"; row.problem = `More than one result file is listed for ${taskKey}; the report is ambiguous.`; rows.push(row); continue; }
     if (f.submissionHash !== sub.hash) { row.status = "unaccepted"; row.problem = `Report file belongs to submission ${f.submissionHash ?? "none"}, not the accepted submission ${sub.hash}.`; rows.push(row); continue; }
+    const arts = (sub.artifacts ?? []).filter((a) => a.name === "result");
+    if (arts.length !== 1) { row.status = "unaccepted"; row.problem = `The accepted submission lists ${arts.length} result artifacts; exactly one is required.`; rows.push(row); continue; }
+    if (arts[0].hash !== f.hash || arts[0].bytes !== f.bytes) { row.status = "unaccepted"; row.problem = `Result file ${f.hash.slice(0, 12)}… (${f.bytes ?? "?"} bytes) differs from the accepted submission's artifact ${arts[0].hash.slice(0, 12)}… (${arts[0].bytes} bytes).`; rows.push(row); continue; }
     const parsed = parse(f.text, taskKey, ids);
     if ("status" in parsed) { row.status = parsed.status; row.problem = parsed.problem; } else row.totals = parsed.totals;
     rows.push(row);
@@ -104,12 +111,14 @@ export function checkPanel(
   return { rows, valid, distinctAgents, complete, blocking: rows.filter((r) => r.status !== "valid"), winners, ranking };
 }
 
-/** Map the IMD result file list to judge task files (result.md per judge directory). */
-export function judgeFiles(files: ResultFile[]): Map<string, ResultFile> {
-  const out = new Map<string, ResultFile>();
+/** Map the IMD result file list to judge task files (result.md per judge directory). A path listed twice is marked duplicate. */
+export function judgeFiles(files: ResultFile[]): Map<string, ResultFile & { duplicate?: boolean }> {
+  const out = new Map<string, ResultFile & { duplicate?: boolean }>();
   for (const f of files) {
     const m = /^artifacts\/goal\/items\/(judge-\d{2})\/result\.md$/.exec(f.path);
-    if (m) out.set(m[1], f);
+    if (!m) continue;
+    const prev = out.get(m[1]);
+    out.set(m[1], prev ? { ...prev, duplicate: true } : f);
   }
   return out;
 }

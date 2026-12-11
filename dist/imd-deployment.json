@@ -24,8 +24,8 @@
       "sha256": "3e354ac8dcc16a6788f4a77b259b9bdba83274b81db67d74131512fbfae4a1a4"
     },
     {
-      "path": "assets/index-CtqWgGnQ.js",
-      "sha256": "ed3168be5d43795df9bd47e35b4d49d447350390dbe12fd7e0b6936327c42586"
+      "path": "assets/index-DV2PXw56.js",
+      "sha256": "66f7f01430ea4a852b9fbf63ffdc043800b42abd7699b13d2684c53dd7a0ee18"
     },
     {
       "path": "assets/rolldown-runtime-BLXQ4ufn.js",
@@ -253,7 +253,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "5e8eb74f1f0d3e2650fd1540f6cca72799ebc229de1cfb125bc1ae9cd8a81770"
+      "sha256": "0b06ba6ef6467aebc9d33093b5d83a589ffcf3681ecd12a7ad946dcce6195491"
     },
     {
       "path": "licenses/Apache-2.0.txt",
@@ -317,7 +317,7 @@
     },
     {
       "path": "schemas/operator-adapter-v1.json",
-      "sha256": "21223150ddc18abbd369e7253f2871c3b51ac4ed3e8d1465a7be184bffd818ea"
+      "sha256": "6742d6b292cb65b46657b60d42fc7b61927935e48511df4964a5ffe4b5328eb0"
     },
     {
       "path": "slots/slots-v1.json",

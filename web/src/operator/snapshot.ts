@@ -90,6 +90,9 @@ export async function buildSnapshot(client: PublicClient, rt: Runtime, onProgres
     if (commitment !== snapshotHash.toLowerCase()) return { ok: false, stop: "incomplete", message: `Recomputed snapshotHash ${commitment} differs from the contract's ${snapshotHash}. Nothing exported.` };
     const [a2, b2, f2, finNow] = await Promise.all([client.getBlock({ blockNumber: at }), client.getBlock({ blockNumber: firstAtOrAfter.number! }), client.getBlock({ blockNumber: fin.number! }), client.getBlock({ blockTag: "finalized" })]);
     if (a2.hash !== lastBefore.hash || b2.hash !== firstAtOrAfter.hash || f2.hash !== fin.hash || finNow.number! < fin.number!) return { ok: false, stop: "reorg", message: `Block hashes changed while reading (block ${at}: ${lastBefore.hash} → ${a2.hash}). Reorg rejected.` };
+    // Two finalized answers at the same height must name the same block; the cutoff pair must still link.
+    if (finNow.number === fin.number && finNow.hash !== fin.hash) return { ok: false, stop: "reorg", message: `The finalized block ${fin.number} was reported with two hashes (${fin.hash} and ${finNow.hash}). Inconsistent finality; nothing exported.` };
+    if (b2.parentHash !== a2.hash || a2.timestamp !== lastBefore.timestamp || b2.timestamp !== firstAtOrAfter.timestamp) return { ok: false, stop: "reorg", message: "The cutoff blocks changed or no longer link while reading. Reorg rejected." };
     const body = {
       schema: SNAPSHOT_SCHEMA as typeof SNAPSHOT_SCHEMA, chainId: rt.chain.id, contract: rt.address, round: 1 as const, cutoff: Number(deadline), cutoffIso: new Date(Number(deadline) * 1000).toISOString(),
       cutoffBlocks: { lastBefore: ref(lastBefore), firstAtOrAfter: ref(firstAtOrAfter) }, finalized: { number: fin.number!.toString(), hash: fin.hash! }, finality: "finalized" as const,
@@ -148,13 +151,40 @@ export async function verifySnapshotFile(v: unknown, chain: { client: PublicClie
   try {
     const [ga, gb, gf, fin] = await Promise.all([client.getBlock({ blockNumber: BigInt(a.number) }), client.getBlock({ blockNumber: BigInt(b.number) }), client.getBlock({ blockNumber: BigInt(s.finalized.number) }), client.getBlock({ blockTag: "finalized" })]);
     if (ga.hash !== a.hash.toLowerCase() || gb.hash !== b.hash.toLowerCase() || gf.hash !== s.finalized.hash.toLowerCase()) errs.push("block hashes differ from the canonical chain (reorg or another chain)");
+    // Every header field the file records must be the canonical chain's, not only the hashes.
+    if (Number(ga.timestamp) !== a.timestamp || Number(gb.timestamp) !== b.timestamp) errs.push("cutoff block timestamps differ from the canonical chain");
+    if (ga.parentHash !== a.parentHash.toLowerCase() || gb.parentHash !== b.parentHash.toLowerCase() || gb.parentHash !== ga.hash) errs.push("cutoff block parent hashes differ from the canonical chain");
     if (fin.number! < BigInt(b.number)) errs.push("cutoff successor is not finalized on the current chain");
+    if (fin.number === BigInt(s.finalized.number) && fin.hash !== s.finalized.hash.toLowerCase()) errs.push("the finalized block at the recorded height has another hash");
     const read = <T,>(fn: string) => client.readContract({ address: rt.address, abi: rt.abi, functionName: fn, args: [], blockNumber: BigInt(a.number) } as never) as Promise<T>;
-    const [count, wh, sh, total] = await Promise.all([read<bigint>("wishCount"), read<Hash>("wishesHash"), read<Hash>("snapshotHash"), read<bigint>("totalGiftContributed")]);
+    const [count, wh, sh, total, rules] = await Promise.all([read<bigint>("wishCount"), read<Hash>("wishesHash"), read<Hash>("snapshotHash"), read<bigint>("totalGiftContributed"), read<Hash>("rulesHash")]);
     if (count.toString() !== s.onchain.wishCount || wh.toLowerCase() !== s.onchain.wishesHash.toLowerCase() || sh.toLowerCase() !== s.onchain.snapshotHash.toLowerCase() || total.toString() !== s.onchain.totalGiftContributed)
       errs.push("count or commitments differ from the contract at the cutoff block");
+    if (rules.toLowerCase() !== s.onchain.rulesHash.toLowerCase()) errs.push("rulesHash differs from the contract's frozen rules at the cutoff block");
   } catch (e) { errs.push(`chain evidence unavailable: ${(e as Error).message.split("\n")[0]}`); }
   return errs.slice(0, 10);
+}
+
+/**
+ * Import budget for a snapshot export: 10,000 entries of 280 raw bytes, each stored as hex (562 chars) and as
+ * JSON-escaped text (worst case \\u00XX, 6 chars per byte = 1,680), plus owner, slot, hashes, keys and the
+ * one-space indentation of the export (≤ 400), and 64 KiB of metadata. Other evidence files keep 8 MB.
+ */
+export const MAX_SNAPSHOT_FILE_BYTES = 10_000 * (562 + 1_680 + 400) + 65_536;
+export const MAX_EVIDENCE_FILE_BYTES = 8_000_000;
+
+/**
+ * Re-check, at review time, that the snapshot's cutoff pair is still canonical and finalized on the current
+ * chain view. startAttempt is offered only after this passes.
+ */
+export async function recheckCutoff(client: PublicClient, s: SnapshotExport): Promise<string | null> {
+  try {
+    const { lastBefore: a, firstAtOrAfter: b } = s.cutoffBlocks;
+    const [fin, ga, gb] = await Promise.all([client.getBlock({ blockTag: "finalized" }), client.getBlock({ blockNumber: BigInt(a.number) }), client.getBlock({ blockNumber: BigInt(b.number) })]);
+    if (fin.timestamp < DEADLINE || fin.number! < BigInt(b.number)) return `The finalized block ${fin.number} does not yet include the cutoff successor ${b.number}.`;
+    if (ga.hash !== a.hash.toLowerCase() || gb.hash !== b.hash.toLowerCase() || gb.parentHash !== ga.hash) return "The snapshot's cutoff blocks are no longer canonical (reorg).";
+    return null;
+  } catch (e) { return `Finalized cutoff evidence unavailable: ${(e as Error).message.split("\n")[0]}`; }
 }
 
 export const entryBytesHex = (text: string) => bytesToHex(new TextEncoder().encode(text));

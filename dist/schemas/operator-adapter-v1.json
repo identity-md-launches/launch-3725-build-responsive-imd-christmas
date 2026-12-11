@@ -354,7 +354,7 @@
    }
   },
   "service-settlement": {
-   "source": "service/src/server.mjs GET /v1/settlement (judging.settlement: signed result, checked and simulated, unsigned)",
+   "source": "service/src/server.mjs GET /v1/settlement (judging.settlement: signed result, checked and simulated, unsigned); winners are found.result.winners, judging Rank records {id, numerator, denominator}",
    "schema": {
     "type": "object",
     "required": [
@@ -367,8 +367,7 @@
       "type": "array",
       "maxItems": 10,
       "items": {
-       "type": "integer",
-       "minimum": 1
+       "$ref": "rank"
       }
      },
      "packageSha256": {
@@ -449,7 +448,10 @@
       "type": [
        "string",
        "integer"
-      ]
+      ],
+      "pattern": "^[1-9][0-9]{0,15}$",
+      "minimum": 1,
+      "maximum": 9007199254740991
      },
      "oracleRequestId": {
       "type": [
@@ -457,7 +459,26 @@
        "null"
       ]
      },
-     "payment": {},
+     "payment": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "status": {
+        "type": "string"
+       },
+       "paid": {
+        "type": "boolean"
+       },
+       "transactionHash": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     },
      "payer": {
       "type": [
        "string",
@@ -649,7 +670,7 @@
    }
   },
   "continuation-quote": {
-   "source": "IMD POST /requests/quote for job.continue: {created, order}",
+   "source": "IMD POST /requests/quote for job.continue (imd.fun/docs/llms.txt): {created, order:{id, status, quote:{v, id, action, policyVersion, inputHash, issuedAt, expiresAt, payment:{network, asset, amount, payTo, decimals, scheme}, terms, quoteHash}}}",
    "schema": {
     "type": "object",
     "required": [
@@ -662,8 +683,103 @@
      "order": {
       "type": "object",
       "required": [
-       "id"
-      ]
+       "id",
+       "status",
+       "quote"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "minLength": 1
+       },
+       "status": {
+        "type": "string"
+       },
+       "quote": {
+        "type": "object",
+        "required": [
+         "id",
+         "action",
+         "inputHash",
+         "issuedAt",
+         "expiresAt",
+         "payment",
+         "quoteHash"
+        ],
+        "properties": {
+         "v": {
+          "type": "integer"
+         },
+         "id": {
+          "type": "string",
+          "minLength": 1
+         },
+         "action": {
+          "const": "job.continue"
+         },
+         "policyVersion": {
+          "type": "string"
+         },
+         "inputHash": {
+          "type": "string",
+          "pattern": "^(0x)?[0-9a-f]{64}$"
+         },
+         "issuedAt": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "payment": {
+          "type": "object",
+          "required": [
+           "network",
+           "asset",
+           "amount",
+           "payTo",
+           "decimals",
+           "scheme"
+          ],
+          "properties": {
+           "network": {
+            "type": "string",
+            "pattern": "^eip155:[0-9]+$"
+           },
+           "asset": {
+            "$ref": "address"
+           },
+           "amount": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+           },
+           "payTo": {
+            "$ref": "address"
+           },
+           "decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36
+           },
+           "scheme": {
+            "const": "exact"
+           }
+          }
+         },
+         "terms": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "quoteHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+         }
+        }
+       }
+      }
      }
     }
    }

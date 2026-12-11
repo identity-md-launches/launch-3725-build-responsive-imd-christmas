@@ -4,6 +4,7 @@
 // one computed from the verified finalized snapshot for the active attempt. The returned Goal ID counts
 // only when the operator service's admitted record names the same requestKey and attempt and shows the paid fee.
 import T from "./goal-template.json";
+import { decodeFunctionData, type Abi, type Hex } from "viem";
 import { canonicalJson, validateKind } from "./validate";
 
 export const TASK_KEYS: readonly string[] = T.taskKeys;
@@ -69,24 +70,64 @@ export function reviewGoalBody(body: unknown, expectedProjectionHash: string | n
   return out;
 }
 
-export interface Admission { ok: boolean; errors: string[]; jobId: string | null; feeApproved: boolean; payer: string | null }
+export interface Admission { ok: boolean; errors: string[]; jobId: string | null; feeApproved: boolean; payer: string | null; paymentTx: string | null }
+export interface BindTarget { address: string; abi: Abi; chainId: number }
 
-/** The service's admitted goal record (GET /v1/judging-requests/:id) for exactly the reviewed request and the active attempt. */
-export function reviewAdmission(rec: unknown, goal: GoalReview | null, activeAttempt: bigint): Admission {
-  const errors = rec == null ? ["Import the service's admitted goal request record (GET /v1/judging-requests/:id)."] : validateKind("service-judging-request", rec);
-  const out: Admission = { ok: false, errors, jobId: null, feeApproved: false, payer: null };
-  if (errors.length) return out;
-  const r = rec as { step: string; status: string; requestKey?: string; attempt?: string | number; jobId?: string | null; payment?: unknown; payer?: string | null };
-  if (r.step !== "goal" || r.status !== "admitted") errors.push(`Record is ${r.step}/${r.status}, not an admitted goal.`);
-  if (!r.jobId || !UUID.test(r.jobId)) errors.push("No returned Goal ID.");
-  if (!goal?.ok) errors.push("The Goal body has not passed review.");
-  else if (r.requestKey !== goal.requestKey) errors.push(`Record requestKey ${r.requestKey ?? "none"} is not the reviewed body's ${goal.requestKey}.`);
-  if (r.attempt == null || BigInt(r.attempt) !== activeAttempt) errors.push(`Record is for attempt ${r.attempt ?? "none"}, the active attempt is ${activeAttempt}.`);
-  out.payer = r.payer ?? null;
-  out.feeApproved = r.payment != null && !!r.payer;
-  if (!out.feeApproved) errors.push("No paid fee recorded for this request.");
-  out.jobId = r.jobId ?? null;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/, TXHASH = /^0x[0-9a-fA-F]{64}$/;
+/** A safe positive attempt number from the service's decimal string or integer, or null. Never throws. */
+export function parseAttempt(v: unknown): bigint | null {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? BigInt(v) : null;
+  if (typeof v === "string" && /^[1-9][0-9]{0,15}$/.test(v)) { const n = BigInt(v); return n <= BigInt(Number.MAX_SAFE_INTEGER) ? n : null; }
+  return null;
+}
+const goalBytes16 = (uuid: string) => `0x${uuid.replaceAll("-", "").toLowerCase()}`;
+
+/**
+ * The service's admitted goal record (GET /v1/judging-requests/:id, view() of service/src/judging.mjs) for exactly
+ * the reviewed request and the active attempt. The fee counts only as payment {status: "confirmed", paid: true,
+ * transactionHash} from a valid payer address; the record's ownerTransaction must decode, against the verified
+ * ABI, to bindGoal(the returned Goal ID) on this contract. Anything malformed or contradictory is refused.
+ */
+export function reviewAdmission(rec: unknown, goal: GoalReview | null, activeAttempt: bigint, target?: BindTarget): Admission {
+  const out: Admission = { ok: false, errors: [], jobId: null, feeApproved: false, payer: null, paymentTx: null };
+  const errors = out.errors;
+  try {
+    errors.push(...(rec == null ? ["Import the service's admitted goal request record (GET /v1/judging-requests/:id)."] : validateKind("service-judging-request", rec)));
+    if (errors.length) return out;
+    const r = rec as { step: string; status: string; requestKey?: string; attempt?: unknown; jobId?: string | null; payment?: unknown; payer?: unknown; ownerTransaction?: unknown };
+    if (r.step !== "goal" || r.status !== "admitted") errors.push(`Record is ${r.step}/${r.status}, not an admitted goal.`);
+    if (!r.jobId || !UUID.test(r.jobId)) errors.push("No returned Goal ID.");
+    if (!goal?.ok) errors.push("The Goal body has not passed review.");
+    else if (r.requestKey !== goal.requestKey) errors.push(`Record requestKey ${r.requestKey ?? "none"} is not the reviewed body's ${goal.requestKey}.`);
+    const attempt = parseAttempt(r.attempt);
+    if (attempt == null) errors.push(`Record attempt ${JSON.stringify(r.attempt ?? null)} is not a positive integer.`);
+    else if (attempt !== activeAttempt) errors.push(`Record is for attempt ${attempt}, the active attempt is ${activeAttempt}.`);
+    const payer = typeof r.payer === "string" && ADDRESS.test(r.payer) ? r.payer.toLowerCase() : null;
+    out.payer = payer;
+    const pay = r.payment && typeof r.payment === "object" ? r.payment as { status?: unknown; paid?: unknown; transactionHash?: unknown } : null;
+    const paid = !!pay && pay.status === "confirmed" && pay.paid === true && typeof pay.transactionHash === "string" && TXHASH.test(pay.transactionHash);
+    if (!payer) errors.push(`Payer ${JSON.stringify(r.payer ?? null)} is not a wallet address.`);
+    if (!paid) errors.push(`No confirmed payment for this request: payment is ${JSON.stringify(r.payment ?? null)}; need status "confirmed", paid true and a transaction hash.`);
+    else out.paymentTx = pay!.transactionHash as string;
+    // The service's own unsigned bind proposal must be bindGoal(this Goal ID) on this contract.
+    const t = r.ownerTransaction as { to?: unknown; data?: unknown; chainId?: unknown; functionName?: unknown } | null | undefined;
+    if (!target) errors.push("No verified contract ABI to decode the service's bind proposal against.");
+    else if (!t || typeof t !== "object" || typeof t.to !== "string" || typeof t.data !== "string") errors.push("The record carries no ownerTransaction bind proposal.");
+    else {
+      if (t.to.toLowerCase() !== target.address.toLowerCase()) errors.push(`ownerTransaction targets ${t.to}, not ${target.address}.`);
+      if (t.chainId != null && Number(t.chainId) !== target.chainId) errors.push(`ownerTransaction is for chain ${String(t.chainId)}.`);
+      try {
+        const d = decodeFunctionData({ abi: target.abi, data: t.data as Hex });
+        const arg = String((d.args ?? [])[0] ?? "").toLowerCase();
+        if (d.functionName !== "bindGoal") errors.push(`ownerTransaction calls ${d.functionName}, not bindGoal.`);
+        else if (!r.jobId || arg !== goalBytes16(r.jobId)) errors.push(`ownerTransaction binds ${arg}, not the returned Goal ${r.jobId ?? "none"}.`);
+      } catch { errors.push("ownerTransaction data does not decode against the verified ABI."); }
+    }
+    out.jobId = r.jobId ?? null;
+  } catch (e) { errors.push(`Refused: ${(e as Error).message.split("\n")[0]}`); out.feeApproved = false; }
   out.ok = errors.length === 0;
+  // The fee is approved for binding only when the whole record checks out: a contradictory record approves nothing.
+  out.feeApproved = out.ok;
   return out;
 }
 

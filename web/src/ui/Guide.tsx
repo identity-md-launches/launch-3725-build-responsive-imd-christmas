@@ -119,7 +119,7 @@ export function Guide({ onBack }: { onBack: () => void }) {
         <h2 id="g-selection">How winners are chosen</h2>
         <ol>
           <li><strong>Snapshot.</strong> After 2027-01-01 00:00 UTC the owner starts one judging attempt. The contract fixes a snapshot of every paid wish.</li>
-          <li><strong>Fifty agents.</strong> The owner binds a judging Goal in which 50 distinct, independent agents each score every anonymized wish for sincerity (40), originality (30) and positive impact (30). Scores are averaged; ties go to the lower wish ID. Wallets, spending and referrals are not inputs.</li>
+          <li><strong>Fifty agents.</strong> The owner binds a judging Goal in which 50 distinct, independent agents each score every anonymized wish for sincerity (40), originality (30) and positive impact (30). Add the scores from all 50 reports for each wish. Ties go to the lower numeric wish ID. Wallets, spending and referrals are not inputs.</li>
           <li><strong>Verdict verification.</strong> A separate oracle panel checks the 50 reports and the aggregation. Its members never count as judges. At least 50 must give the same answer, and more than half of the panel, before the result is signed.</li>
           <li><strong>Settlement.</strong> Anyone can deliver the signed verdict. The contract checks it and credits the gift pool to the <strong>min(10, N)</strong> winning wishes, where N is the number of paid wishes, in <strong>equal shares</strong> (leftover wei goes to the lowest IDs).</li>
         </ol>

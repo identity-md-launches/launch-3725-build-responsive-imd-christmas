@@ -15,7 +15,7 @@ const result = JSON.parse(readFileSync(`${DIR}/result.json`, "utf8"));
 const subs = JSON.parse(readFileSync(`${DIR}/submissions.json`, "utf8"));
 const rehearsalFiles = () => {
   const m = new Map<string, PanelFile>();
-  for (const [task, f] of judgeFiles(result.files)) m.set(task, { text: readFileSync(`${DIR}/reports/${f.hash}`, "utf8"), url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null });
+  for (const [task, f] of judgeFiles(result.files)) m.set(task, { text: readFileSync(`${DIR}/reports/${f.hash}`, "utf8"), url: f.url, hash: f.hash, submissionHash: f.submissionHash ?? null, bytes: f.bytes });
   return m;
 };
 const IDS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -53,11 +53,11 @@ describe("rehearsal evidence (job 5754615d)", () => {
 });
 
 describe("panel rules", () => {
-  const mkSubs = (agents: string[]): Submission[] => agents.map((a, i) => ({ hash: "a".repeat(64), nodeKey: `item_${String(i + 1).padStart(4, "0")}`, attempt: 1, outcome: "completed", accepted: true, seat: { agentId: a } }));
+  const mkSubs = (agents: string[]): Submission[] => agents.map((a, i) => ({ hash: "a".repeat(64), nodeKey: `item_${String(i + 1).padStart(4, "0")}`, attempt: 1, outcome: "completed", accepted: true, seat: { agentId: a }, artifacts: [{ name: "result", hash: "b".repeat(64), bytes: 100 }] }));
   const report = (task: string, ids: number[], f = (id: number) => [id % 41, 3, 4]) => JSON.stringify({ schema: "tree-rehearsal-v1", task, scores: ids.map((id) => ({ id, sincerity: f(id)[0], originality: f(id)[1], impact: f(id)[2] })) });
   const files = (ids: number[], over: Record<string, string | null> = {}) => new Map(Array.from({ length: 50 }, (_, i) => {
     const t = `judge-${String(i + 1).padStart(2, "0")}`;
-    return [t, { text: t in over ? over[t] : report(t, ids), url: `https://api.imd.fun/artifacts/${t}`, hash: "b".repeat(64), submissionHash: "a".repeat(64) }] as const;
+    return [t, { text: t in over ? over[t] : report(t, ids), url: `https://api.imd.fun/artifacts/${t}`, hash: "b".repeat(64), bytes: 100, submissionHash: "a".repeat(64) }] as const;
   }));
   const agents = Array.from({ length: 50 }, (_, i) => String(1000 + i));
   it("50 valid reports from 50 agents rank by sum, ties by ascending ID, min(10,N) winners", () => {

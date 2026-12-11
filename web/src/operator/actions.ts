@@ -27,6 +27,8 @@ export interface StepContext {
   termsArgs?: readonly unknown[] | null;
   /** The reviewed fixed Goal body and the service's admitted record for that exact request and attempt. */
   goal?: { reviewed: boolean; reviewErrors: string[]; jobId: string | null; bytes16: `0x${string}` | null; admitted: boolean; admissionErrors: string[] } | null; feeApproved?: boolean;
+  /** A post-cutoff snapshot verified against the finalized chain (export, or import that passed verifySnapshotFile). */
+  cutoffSnapshot?: { ok: boolean; text: string } | null;
   settlementSupported?: boolean; settlementArgs?: readonly unknown[] | null; claimable?: bigint | null;
 }
 
@@ -59,6 +61,7 @@ export function ownerSteps(rt: Runtime, t: TreeState, c: StepContext): Step[] {
     ], t.salesOpened, "IRREVERSIBLE: opens real-ETH sales and freezes the terms."),
     mk(3, "start", "Start the judging attempt", "startAttempt", [], [
       owner, { ok: afterCutoff, text: afterCutoff ? "Cutoff passed at a confirmed block" : "Waiting for 2027-01-01 00:00 UTC" },
+      { ok: !!c.cutoffSnapshot?.ok, text: c.cutoffSnapshot ? (c.cutoffSnapshot.ok ? c.cutoffSnapshot.text : "Verified snapshot has no paid wishes: N = 0, stop here") : afterCutoff ? "Waiting for a finalized cutoff: export or import a verified post-cutoff snapshot" : "Finalized cutoff snapshot unavailable before 2027-01-01 00:00 UTC" },
       { ok: t.wishCount > 0n, text: t.wishCount > 0n ? `N = ${t.wishCount} paid wishes` : "N = 0: nothing to judge; stop here" },
       { ok: t.activeAttempt === 0n && !t.settled, text: t.settled ? "Already settled" : t.activeAttempt ? `Attempt #${t.activeAttempt} already active` : "No active attempt" },
       { ok: termsSet, text: termsSet ? "Terms frozen" : "Terms not set" },
