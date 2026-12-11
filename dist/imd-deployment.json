@@ -1,0 +1,479 @@
+{
+  "version": 1,
+  "launchId": "imd-christmas-tree-v3-mainnet",
+  "chainId": 1,
+  "sourceCommit": "8a39779ce18a3862887d89a0f3f86149a35702ae",
+  "attestationHash": "ca2246b2ae1aadab03e2e90a4011d54cafa0d1c41648cfe2bf8a42cbfdd2b6f5",
+  "deployBlock": 26599026,
+  "expectedOwner": "0x48E4E74fE1d0c14404cEB57B9fec5b21329C6ec9",
+  "contracts": [
+    {
+      "name": "ImdChristmasTreeV3",
+      "address": "0xfe324945bf6dd21f293cfadeabf2515a76874055",
+      "abiHash": "b44fae9f3cff8d58c1ebacb4416c7a2661344fc622b5ae1480e2ad7f81a140cd",
+      "abiPath": "abi/ImdChristmasTreeV3.json"
+    }
+  ],
+  "assets": [
+    {
+      "path": "abi/ImdChristmasTreeV3.json",
+      "sha256": "ef66d345a236ec4b5d086e54db069ea302fb78c6175bb7bad98f63cae1a8aacc"
+    },
+    {
+      "path": "assets/index-BuBp18um.css",
+      "sha256": "8727245a4a66f88cc566a4e9fd0fb337bb607a9858e73aa979b21b57169a9258"
+    },
+    {
+      "path": "assets/index-CgiIszQz.js",
+      "sha256": "2b9ae5e65e9683a7ccbce2f26c2b138ab24e5d6eb0d8c488af4b933cad0a9c13"
+    },
+    {
+      "path": "assets/rolldown-runtime-BLXQ4ufn.js",
+      "sha256": "a48dc314a578fa826f7bf2a99d74dd7a1459021e1a723eaf44bf290ec0e676d6"
+    },
+    {
+      "path": "assets/three-CCt3lsL7.js",
+      "sha256": "1f1eb912e2efc74d1d508ea972c641b125054c3ffe3fd662a46cf006059c0ccc"
+    },
+    {
+      "path": "assets/vendor-BwlI_n9o.js",
+      "sha256": "26c279ca4db819f5ceb95c380539df5a1146008d80ee5370a98f7023d3644de4"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/00b31ecaa5786e6c4b0384e4457c9a137361df86993081fdd292803f8c390d93",
+      "sha256": "00b31ecaa5786e6c4b0384e4457c9a137361df86993081fdd292803f8c390d93"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/062777ab5bce04e5bcd10270c8fdffe9fba71b42d45e4cb7c3de9d8a599d706f",
+      "sha256": "062777ab5bce04e5bcd10270c8fdffe9fba71b42d45e4cb7c3de9d8a599d706f"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/06ad960983f2ff24fcb944a69f7792a7bafe0b367c0448bcaf8e5adf00f4dc36",
+      "sha256": "06ad960983f2ff24fcb944a69f7792a7bafe0b367c0448bcaf8e5adf00f4dc36"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/0784bdfd44698c22fb707d6c9f8a36daa3b0e2492851bf27973cc7be9df66ac0",
+      "sha256": "0784bdfd44698c22fb707d6c9f8a36daa3b0e2492851bf27973cc7be9df66ac0"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/0c8fccdd9c810cef76cf562c9a322306f207768f642fcb95a6aae4e6095969d4",
+      "sha256": "0c8fccdd9c810cef76cf562c9a322306f207768f642fcb95a6aae4e6095969d4"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/0f882b8a19cb14e593389c74cb5333866136259fe34e2214ce93f14f1a4e47fe",
+      "sha256": "0f882b8a19cb14e593389c74cb5333866136259fe34e2214ce93f14f1a4e47fe"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/18a9ac91866da1da9d04fe14ff2a7304a07472c075a4669bef52eedd485d201b",
+      "sha256": "18a9ac91866da1da9d04fe14ff2a7304a07472c075a4669bef52eedd485d201b"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/195efea82178605c5e2e6b8315fc33682727569c74da77ce625d9897d0049f54",
+      "sha256": "195efea82178605c5e2e6b8315fc33682727569c74da77ce625d9897d0049f54"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/1f70bc599ae2457059141dbc6d76a60923949ebad9ef0105ec0034925b637264",
+      "sha256": "1f70bc599ae2457059141dbc6d76a60923949ebad9ef0105ec0034925b637264"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/1fc79c0c7d1519a3f4b559b5798943bb377755ef2328aebf1ec000dd785f54ed",
+      "sha256": "1fc79c0c7d1519a3f4b559b5798943bb377755ef2328aebf1ec000dd785f54ed"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/22462d7bd19db80d0805d6e91ef9f1a7d785172eaa8bef61b0dc86341d85e554",
+      "sha256": "22462d7bd19db80d0805d6e91ef9f1a7d785172eaa8bef61b0dc86341d85e554"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/2553e733145333886c376be27067e5f8adcadd352725ba53b168fe2aa02d06cb",
+      "sha256": "2553e733145333886c376be27067e5f8adcadd352725ba53b168fe2aa02d06cb"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/29830f2bd5af946d21cba2e681e5bce3f29d8812de14a9799c4707c85562fc42",
+      "sha256": "29830f2bd5af946d21cba2e681e5bce3f29d8812de14a9799c4707c85562fc42"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/2d47933b64edfc088133366f04634a54196b3e58cffb558599a2fecdfd7e8bac",
+      "sha256": "2d47933b64edfc088133366f04634a54196b3e58cffb558599a2fecdfd7e8bac"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/373708f2fdeaa6ecd02d3281ea00cbbe25b45d6d415aaa74ce4122d931ae0e23",
+      "sha256": "373708f2fdeaa6ecd02d3281ea00cbbe25b45d6d415aaa74ce4122d931ae0e23"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/41a6eda17b77d03aa0fe6a2233eca3dbd1f22a6b841cee784d135dd9341ae6a3",
+      "sha256": "41a6eda17b77d03aa0fe6a2233eca3dbd1f22a6b841cee784d135dd9341ae6a3"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/4b7fdb53d85a3d0ead267768280b5e25a2d3adc35947c4730e9ca34bf89d04f2",
+      "sha256": "4b7fdb53d85a3d0ead267768280b5e25a2d3adc35947c4730e9ca34bf89d04f2"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/51bfddd7e70113ac0fa592b32c4fd13711f573c6b1cad2470266b8484d92e797",
+      "sha256": "51bfddd7e70113ac0fa592b32c4fd13711f573c6b1cad2470266b8484d92e797"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/545febda935e2f5f59ab72698980e67884e294dc89f82c9f60806e46ca2595b1",
+      "sha256": "545febda935e2f5f59ab72698980e67884e294dc89f82c9f60806e46ca2595b1"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/5cb9680a3e110040ee15c60033fe9270e8cc656b209abf594a981e4382a5d947",
+      "sha256": "5cb9680a3e110040ee15c60033fe9270e8cc656b209abf594a981e4382a5d947"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/5e90ea5d231d51cde731123404c2eb00d757a81ecee9491af99053ab987ea40f",
+      "sha256": "5e90ea5d231d51cde731123404c2eb00d757a81ecee9491af99053ab987ea40f"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/5fc5451dd0bae7fc9b8ba9cb0f075818cb3f5a125ca41c54bf350a1673d9a422",
+      "sha256": "5fc5451dd0bae7fc9b8ba9cb0f075818cb3f5a125ca41c54bf350a1673d9a422"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/611196af8a23a8c99460b66ca8168bd365e838a286ecfb930180c5506f82487e",
+      "sha256": "611196af8a23a8c99460b66ca8168bd365e838a286ecfb930180c5506f82487e"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/67bc256bb3816c8465f59b275f9cbf88bdb5f35e2eae1008d03c56c7a531ad1f",
+      "sha256": "67bc256bb3816c8465f59b275f9cbf88bdb5f35e2eae1008d03c56c7a531ad1f"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/72fa7deb253a18c0975764f515e108e722fc7e352b88979cbb5c23a20369ceb7",
+      "sha256": "72fa7deb253a18c0975764f515e108e722fc7e352b88979cbb5c23a20369ceb7"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/73608e3346e331760ac29f17144976922e84678fed8a2eb7cc66f6ef0e89a33c",
+      "sha256": "73608e3346e331760ac29f17144976922e84678fed8a2eb7cc66f6ef0e89a33c"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/778170f705df4ef23ff5e31bc229606d7dd7f4550f78924a98c4141ae64211ff",
+      "sha256": "778170f705df4ef23ff5e31bc229606d7dd7f4550f78924a98c4141ae64211ff"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/77a13a15eb9ce9be3f44976a1872ecb5dbc0c0afddec8178f85331f37f4f4fe9",
+      "sha256": "77a13a15eb9ce9be3f44976a1872ecb5dbc0c0afddec8178f85331f37f4f4fe9"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/78c09a2d1c23733b23cfaefa0d295cc039130284da91eaf7e0049c5997e7a338",
+      "sha256": "78c09a2d1c23733b23cfaefa0d295cc039130284da91eaf7e0049c5997e7a338"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/7d8b908b25b22fd0ee110aff443d22ce23f0254c193b28f9734fa57ff9429e9a",
+      "sha256": "7d8b908b25b22fd0ee110aff443d22ce23f0254c193b28f9734fa57ff9429e9a"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/896bd243c3dbde358fe3f23e26cb340600edb1b47e32b5491153ce9f169cdbeb",
+      "sha256": "896bd243c3dbde358fe3f23e26cb340600edb1b47e32b5491153ce9f169cdbeb"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/8b7ed77d79bde117e30b4e872fcba9ba1197798252c6ec6e903d158be35bba04",
+      "sha256": "8b7ed77d79bde117e30b4e872fcba9ba1197798252c6ec6e903d158be35bba04"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/9681c85da7344122d3fd460d09f0e15c16a5b987e7ce7ee54f250289f5ee77ed",
+      "sha256": "9681c85da7344122d3fd460d09f0e15c16a5b987e7ce7ee54f250289f5ee77ed"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/96bb8b28b30ca5ca4b8eb65d888a75f8b6b566a4dda9b7f9c7108f7dcea75647",
+      "sha256": "96bb8b28b30ca5ca4b8eb65d888a75f8b6b566a4dda9b7f9c7108f7dcea75647"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/97782a9e18413402f5d6e4b90cf91bd712e10c2a2bc786bce81dae953b65ccb6",
+      "sha256": "97782a9e18413402f5d6e4b90cf91bd712e10c2a2bc786bce81dae953b65ccb6"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/a09e4964b100df3a80875f142a67e4026d0251b96051d321a5c377dd1f189bbb",
+      "sha256": "a09e4964b100df3a80875f142a67e4026d0251b96051d321a5c377dd1f189bbb"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/a1777d7ff9a6996a87032e2bdcca09886de5230e99c92466eb77e4e14aee66ed",
+      "sha256": "a1777d7ff9a6996a87032e2bdcca09886de5230e99c92466eb77e4e14aee66ed"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/a42a71a7c6ac15d266a70bbd9bc67b4c1cdb44c6634a0ef078bdc14a185655c8",
+      "sha256": "a42a71a7c6ac15d266a70bbd9bc67b4c1cdb44c6634a0ef078bdc14a185655c8"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/ada183cf3f67e45169029ec5b5a4f901a507c95a51be068c729cd103dbf20d69",
+      "sha256": "ada183cf3f67e45169029ec5b5a4f901a507c95a51be068c729cd103dbf20d69"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/af8f12ae03eb2112ed61734dbe786aa294a898a4dd2807f2544330bc975a7400",
+      "sha256": "af8f12ae03eb2112ed61734dbe786aa294a898a4dd2807f2544330bc975a7400"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/b037ce525fc6c209fbba7892c21d1e798bd73a9163646c94b9d6c532b787320c",
+      "sha256": "b037ce525fc6c209fbba7892c21d1e798bd73a9163646c94b9d6c532b787320c"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/b12b36f9d03fce84dbacf557b08c6f84ccede8fd17928c547411709f4e69ea6b",
+      "sha256": "b12b36f9d03fce84dbacf557b08c6f84ccede8fd17928c547411709f4e69ea6b"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/b5a1af90f58c88573b3458417486b3d5f6bba4c556d69fa99da0eec4bdf62a85",
+      "sha256": "b5a1af90f58c88573b3458417486b3d5f6bba4c556d69fa99da0eec4bdf62a85"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/bbf9927f0282c7398a34cc9fbebc5311d25ca272d0edbdb0224b1177bd983dc3",
+      "sha256": "bbf9927f0282c7398a34cc9fbebc5311d25ca272d0edbdb0224b1177bd983dc3"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/bee7a88039d6c7375b5ec2d8eb062c1766a9113ff51c2a15c5290d27e4d8841d",
+      "sha256": "bee7a88039d6c7375b5ec2d8eb062c1766a9113ff51c2a15c5290d27e4d8841d"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/c2e8700fa8668e517fe51b5cb4e1c55c16102029a22317a46da3dd3180d9ba03",
+      "sha256": "c2e8700fa8668e517fe51b5cb4e1c55c16102029a22317a46da3dd3180d9ba03"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/c7f95490e0eefce3e2311a01b2238ed49b1e4a5a49606687050ea075d1aa21d1",
+      "sha256": "c7f95490e0eefce3e2311a01b2238ed49b1e4a5a49606687050ea075d1aa21d1"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/ca7800d8a057f738a74f8125785d4033c51a1ea1d7813b767d0f98544dfc0211",
+      "sha256": "ca7800d8a057f738a74f8125785d4033c51a1ea1d7813b767d0f98544dfc0211"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/d646a9a796ffd42fc33dc4fb572e48f721cd17dde69e5c37c01cd8199f361f4b",
+      "sha256": "d646a9a796ffd42fc33dc4fb572e48f721cd17dde69e5c37c01cd8199f361f4b"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/da22d4da7169c4707d9bb8dfbe75e758d0a98b3477c83f540d14e62a36e635fc",
+      "sha256": "da22d4da7169c4707d9bb8dfbe75e758d0a98b3477c83f540d14e62a36e635fc"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/e2e20835c083cceed57ceba15750aeaf8d32efd72c434a5cb4cb67fbf072ee13",
+      "sha256": "e2e20835c083cceed57ceba15750aeaf8d32efd72c434a5cb4cb67fbf072ee13"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/e45d78fda6022f0354da30ed05c383847f1a904e140e9de44af8da7a1b157b9d",
+      "sha256": "e45d78fda6022f0354da30ed05c383847f1a904e140e9de44af8da7a1b157b9d"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/ea92b2c3253d22764e8481fd926fc63f3e8ebaad9fa1bcb7dbecc2bb28a0de4a",
+      "sha256": "ea92b2c3253d22764e8481fd926fc63f3e8ebaad9fa1bcb7dbecc2bb28a0de4a"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/f08cc89a551dfc9e34f9802e59c7663f6702e6575447db0f2eb2995c51f05c2c",
+      "sha256": "f08cc89a551dfc9e34f9802e59c7663f6702e6575447db0f2eb2995c51f05c2c"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/fa97ef74b089e90907b13ee9a1954f5e082bd1bfba6aafd9c6957873f7082bcf",
+      "sha256": "fa97ef74b089e90907b13ee9a1954f5e082bd1bfba6aafd9c6957873f7082bcf"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/fbe8372d8e5fd8d3e3c476a1ec9da23c6bd04817ae774f9458cc8969d6269618",
+      "sha256": "fbe8372d8e5fd8d3e3c476a1ec9da23c6bd04817ae774f9458cc8969d6269618"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/artifacts/fead94e458f96bffe9dab5ae931b737c69cde90c3b019df3d1948193e7ad95ff",
+      "sha256": "fead94e458f96bffe9dab5ae931b737c69cde90c3b019df3d1948193e7ad95ff"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/result.json",
+      "sha256": "ab059016cce75d63de9ab12a0e3a6274353b67227815c281a158e71e59c03109"
+    },
+    {
+      "path": "evidence/rehearsal-5754615d/submissions.json",
+      "sha256": "2269cbfbe10c6466434b7aef3f755aa5ab0ec113f8249537ce15d76c54f2444f"
+    },
+    {
+      "path": "favicon.svg",
+      "sha256": "6c7601d79c342ae62900ecb864fd365337cbf33b2c895bb7ba80958bcb115787"
+    },
+    {
+      "path": "index.html",
+      "sha256": "73fb975b894b4ee6623a341ae77a9f7383fdaf1af0e195c061032bf21e19e4bd"
+    },
+    {
+      "path": "licenses/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/Better-Interface-MIT.txt",
+      "sha256": "ed1dfe988fc40511b4845ccd9050a143a2002fee3bedc8064c47fa342b5d8d4f"
+    },
+    {
+      "path": "licenses/CC-BY-4.0.txt",
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    {
+      "path": "licenses/RainbowKit-MIT.txt",
+      "sha256": "5095037afa1ba03be36e04305c01ec9ee600e14377738a026482b1a888c4e365"
+    },
+    {
+      "path": "licenses/bundled-software.txt",
+      "sha256": "06adb7793a396e83e4dba83189d0fa154a6e343d6083a0bb078b9e13c1457430"
+    },
+    {
+      "path": "licenses/meshoptimizer-0.22.txt",
+      "sha256": "d1bc307ff896c7fc65e3ff4823cc478194f7a5bc6436f99534ebede4d9e2017a"
+    },
+    {
+      "path": "models/balsam-fir-lod0.bin",
+      "sha256": "c73377b75e6085f156b3dd8f06c09e1a2486d9413c4d441b788812f790ec9eb2"
+    },
+    {
+      "path": "models/balsam-fir-lod0.gltf",
+      "sha256": "87b69d784e3433b06b43dc5a8906ace017c698ad9fd1b64d494cd349be95fec5"
+    },
+    {
+      "path": "models/balsam-fir-lod1.bin",
+      "sha256": "c060e7b448a7a2968ada4d64b72fc883e973918c1849dda37b6a59b09ba94884"
+    },
+    {
+      "path": "models/balsam-fir-lod1.gltf",
+      "sha256": "091c8e61c449069c3140049cc2470a9885a3aee1d7e6c35c690b9e4c85b7d143"
+    },
+    {
+      "path": "models/fir-bark-normal.webp",
+      "sha256": "cae60ff4c63e739fb3c8b8b518a002a8b9450af6d43ace1640ef810014406da0"
+    },
+    {
+      "path": "models/fir-bark.webp",
+      "sha256": "c76a48c6ac31daec9f9c97852bb74aa96a7214c556834fca8da48d620b45ef9a"
+    },
+    {
+      "path": "models/fir-needles.webp",
+      "sha256": "f346948f3ac1791bde840ed06fb4a681ff25a02c29fb676a16ae4b664a76c3b3"
+    },
+    {
+      "path": "notices.html",
+      "sha256": "b55c4c0bc65c882cbe380c15b38173c8ea66081d9dc652b2a242e5cf6f63103b"
+    },
+    {
+      "path": "og.png",
+      "sha256": "5d90342ff007f9189456f888f03a8ad19bfc59a25cc57bac14ee3261f55d60da"
+    },
+    {
+      "path": "schemas/operator-adapter-v1.json",
+      "sha256": "dd120f9a3741858e14deb7a8cd46e327abdfc4375f8347d314396ae72432578d"
+    },
+    {
+      "path": "slots/slots-v1.json",
+      "sha256": "e8b16598b7864600bfb8335ce697cf065409d7954572bcf8b4aa48b835aadec7"
+    }
+  ],
+  "network": {
+    "chainId": 1,
+    "name": "Ethereum",
+    "testnet": false,
+    "rpcUrls": [
+      "https://ethereum-rpc.publicnode.com",
+      "https://1rpc.io/eth",
+      "https://rpc.mevblocker.io",
+      "https://eth.drpc.org"
+    ],
+    "explorer": "https://etherscan.io",
+    "nativeCurrency": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "decimals": 18
+    }
+  },
+  "walletAddChain": {
+    "chainId": "0x1",
+    "chainName": "Ethereum",
+    "nativeCurrency": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "decimals": 18
+    },
+    "rpcUrls": [
+      "https://ethereum-rpc.publicnode.com"
+    ],
+    "blockExplorerUrls": [
+      "https://etherscan.io"
+    ]
+  },
+  "release": {
+    "releasedAt": "2026-12-10T12:49:58.746Z",
+    "checkedAt": "2026-12-10T12:49:58.746Z",
+    "block": {
+      "number": 26599817,
+      "timestamp": 1796905943,
+      "hash": "0x84a311ab9d498b3f4332ce8557d7926781b107f7c78ef088e1c5333acdb96897",
+      "parentHash": "0x46bd44b1ba5736f60883d86be61a8cf20f3f503ead043de8ab57febde2e13ad9"
+    },
+    "ready": false,
+    "salesAuthorized": false,
+    "serviceUrl": null,
+    "gates": [
+      {
+        "id": "contract",
+        "label": "Contract code, owner and chain",
+        "status": "verified",
+        "evidence": "Runtime 0xca2246b2ae1aadab03e2e90a4011d54cafa0d1c41648cfe2bf8a42cbfdd2b6f5 and owner match at finalized block 26599817 (0x84a311ab9d498b3f4332ce8557d7926781b107f7c78ef088e1c5333acdb96897).",
+        "missing": null
+      },
+      {
+        "id": "goal-body",
+        "label": "Fifty-task Goal body",
+        "status": "verified",
+        "evidence": "4047 UTF-8 bytes of 16,384 with requestKey, all 50 tasks, and no blockers from IMD’s free check.",
+        "missing": null
+      },
+      {
+        "id": "goal-admission",
+        "label": "Paid 50-judge Goal opens and returns complete reports",
+        "status": "unverified",
+        "evidence": "The free POST /requests/check accepts the exact 50-task body. No quote, payment or Goal was made: this release has no fee approval.",
+        "missing": "One fee-approved rehearsal of goal.start with this template, through to 50 accepted report files."
+      },
+      {
+        "id": "distinct-judges",
+        "label": "Fifty different agents per Goal",
+        "status": "unverified",
+        "evidence": "One public 50-item Goal (f0dc4094-b777-4a62-b803-ad13a67e1523) had 50 distinct seats and 50 distinct agents. The adapter refuses any repeat.",
+        "missing": "A documented goal.start option or guarantee that all 50 items go to different seats. A repeat makes the whole attempt unusable."
+      },
+      {
+        "id": "judge-provenance",
+        "label": "Judge identity at submission time",
+        "status": "unverified",
+        "evidence": "GET /jobs/:id/submissions carries the seat, agent and file hashes of each accepted submission, and GET /goals/:id/items repeats them. The adapter requires both to match.",
+        "missing": "A documented statement that the seat on a submission is the one held when it was accepted, or a receipt onchain before settlement. The sample Goal’s WorkRegistry receipt was still queued five days later."
+      },
+      {
+        "id": "terminal-failure",
+        "label": "Authenticated judging failure",
+        "status": "missing",
+        "evidence": "The API reports job states without a signature. The contract only accepts a signed all-ff answer.",
+        "missing": "A documented final Goal state that rules out a later verdict, and proof the oracle panel signs the all-ff answer."
+      },
+      {
+        "id": "oracle-panel",
+        "label": "Oracle panel of at least 50 matching seats",
+        "status": "unverified",
+        "evidence": "Of 9,140 public attestations, 35 answer bytes32[] and all 35 were read. The largest such panel had 70 seats and quorum 49 on chain evidence; none reached the contract minimum of 50 matching seats with panel evidence.",
+        "missing": "One fee-approved oracle.request with this question, 75 seats and quorum 50, that ends attested."
+      },
+      {
+        "id": "panel-separation",
+        "label": "Judges kept apart from the verification panel",
+        "status": "missing",
+        "evidence": "Judging is goal.start and verification is a separate oracle.request with its own panel job. After signing, the service reads the public panel list and refuses a verdict if any judge sat on it. That cannot prevent an overlap: if seats are drawn at random from about 900 online agents, a 75-seat panel would nearly always include one of 50 judges.",
+        "missing": "A documented way to exclude the 50 judges’ seats from the oracle panel. The oracle body has no such field."
+      },
+      {
+        "id": "signer-continuity",
+        "label": "Oracle signer and renewal",
+        "status": "missing",
+        "evidence": "GET /oracle/requests names attester 0x5598aa9146215bc13eb26f2c692ad1461fd32982, and it signed every public attestation read. validForSeconds is at most 30 days; a new oracle.request is the only documented way to get a fresh signature.",
+        "missing": "A written commitment that this signer stays available, with notice of rotation. The contract freezes the signer when sales open, so a rotation would lock the gifts."
+      },
+      {
+        "id": "service-hosting",
+        "label": "Hosted judging service",
+        "status": "missing",
+        "evidence": "The service in service/ runs and is tested locally. IMD hosting serves a static export from IPFS.",
+        "missing": "A supported host for a long-running HTTPS process with a persistent disk, and its public address. No service URL exists."
+      },
+      {
+        "id": "onchain-terms",
+        "label": "Judging terms set by the owner",
+        "status": "missing",
+        "evidence": "rulesHash is 0x0000000000000000000000000000000000000000000000000000000000000000.",
+        "missing": "Owner review and setJudgingTerms, only after every other gate is verified."
+      }
+    ]
+  }
+}
